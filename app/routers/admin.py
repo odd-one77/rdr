@@ -1,7 +1,6 @@
 """Admin area: password protected setup, data management, imports and settings."""
 from __future__ import annotations
 
-import csv
 import io
 from datetime import datetime
 import shutil
@@ -20,7 +19,7 @@ from .. import security
 from ..config import DATA_DIR, IMPORT_DIR, UPLOAD_DIR, load_config, save_config
 from ..db import ACTION_LABELS, get_db, get_setting, now_iso, reset_db, set_setting
 from ..main import lan_addresses, render
-from ..services import away, backup, bolero, bolero_names, certs, importer, inventory, quotes, reports, snapshots, streams, updater
+from ..services import away, backup, bolero, bolero_names, certs, importer, inventory, quotes, reports, safecsv, snapshots, streams, updater
 
 router = APIRouter(prefix="/admin")
 
@@ -111,11 +110,20 @@ def login_post(request: Request, password: str = Form(""), confirm: str = Form("
     return resp
 
 
-@router.get("/logout")
-def logout():
+@router.post("/logout")
+def logout(request: Request):
+    from ..auth import admin_sid, end_admin_session
+    with get_db() as db:
+        end_admin_session(db, admin_sid(request))
     resp = RedirectResponse("/admin/login", status_code=303)
     resp.delete_cookie(ADMIN_COOKIE)
     return resp
+
+
+@router.get("/logout")
+def logout_page():
+    # An old bookmark or link: logging out is a button (a POST), so another site cannot log the admin out.
+    return RedirectResponse("/admin", status_code=303)
 
 
 # -- dashboard ----------------------------------------------------------------
@@ -621,14 +629,14 @@ def admin_people_search(q: str = ""):
 
 def _csv_response(filename: str, rows) -> StreamingResponse:
     buf = io.StringIO()
-    w = csv.writer(buf)
+    w = safecsv.writer(buf)
     w.writerow(["Timestamp", "Action", "SI", "Label", "Type", "Person", "Dept", "Tech", "Site", "Reason", "Note", "Related SI"])
     for r in rows:
         w.writerow([r["ts"], ACTION_LABELS.get(r["action"], r["action"]), r["si"], r["label"], r["type_name"],
                     r["person_name"], r["person_dept"], r["tech_name"], r["site_name"], r["reason"], r["note"], r["related_si"]])
     buf.seek(0)
     return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv",
-                             headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+                             headers={"Content-Disposition": safecsv.disposition(filename)})
 
 
 @router.get("/transactions", dependencies=[Depends(require_admin)])
@@ -668,7 +676,7 @@ async def import_upload(kind: str, file: UploadFile = File(...)):
 def import_mapping(request: Request, token: str):
     try:
         staged = importer.load_staged(token)
-    except FileNotFoundError:
+    except (FileNotFoundError, ValueError):   # gone, or not a staged-file token at all
         return _redirect("/admin/import", err="That import session has expired")
     kind = importer.KINDS[staged["kind"]]
     return render(request, "admin/import_map.html", staged=staged, kind=kind, preview=staged["rows"][:8], preview_fills=staged.get("row_fills", [])[:8],
@@ -679,7 +687,7 @@ def import_mapping(request: Request, token: str):
 async def import_mapping_post(request: Request, token: str):
     try:
         staged = importer.load_staged(token)
-    except FileNotFoundError:
+    except (FileNotFoundError, ValueError):   # gone, or not a staged-file token at all
         return _redirect("/admin/import", err="That import session has expired")
     form = await request.form()
     if form.get("action") == "header":
@@ -703,7 +711,7 @@ async def import_mapping_post(request: Request, token: str):
 def import_review(request: Request, token: str):
     try:
         staged = importer.load_staged(token)
-    except FileNotFoundError:
+    except (FileNotFoundError, ValueError):   # gone, or not a staged-file token at all
         return _redirect("/admin/import", err="That import session has expired")
     if not staged.get("plan"):
         return _redirect(f"/admin/import/s/{token}")
@@ -722,7 +730,7 @@ def import_review(request: Request, token: str):
 async def import_commit(request: Request, token: str):
     try:
         staged = importer.load_staged(token)
-    except FileNotFoundError:
+    except (FileNotFoundError, ValueError):   # gone, or not a staged-file token at all
         return _redirect("/admin/import", err="That import session has expired")
     form = await request.form()
     if form.get("action") == "discard":
@@ -1084,7 +1092,7 @@ def reports_page(request: Request, format: str = "html", report: str = "outstand
     show = show if show in ("both", "out", "damaged") else "both"
     with get_db() as db:
         if format == "csv":
-            buf = io.StringIO(); w = csv.writer(buf)
+            buf = io.StringIO(); w = safecsv.writer(buf)
             if report == "endofshow":
                 eos = reports.end_of_show(db)
                 w.writerow(["Section", "Person", "Department", "Role", "Phone", "Bolero ID", "Device", "SI", "Type",
@@ -1118,7 +1126,7 @@ def reports_page(request: Request, format: str = "html", report: str = "outstand
                     w.writerow([d["status"], d["holder_dept"] or "", d["holder_name"] or "", d["holder_phone"] or "", d["label"], d["si"], d["type_name"], d["last_event_at"] or ""])
                 name = "rdr-outstanding.csv"
             buf.seek(0)
-            return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+            return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv", headers={"Content-Disposition": safecsv.disposition(name)})
         ctx = {"eos": reports.end_of_show(db), "show": show, "now": datetime.now().strftime("%d %b %Y %H:%M")}
     return render(request, "admin/reports.html", active="reports", **ctx)
 
@@ -1170,7 +1178,7 @@ def backup_snapshot_restore(name: str, confirm: str = Form("")):
 @router.post("/backup/export", dependencies=[Depends(require_admin)])
 def backup_export(include_token: str = Form("")):
     name, blob = backup.create(include_token=bool(include_token))
-    return StreamingResponse(iter([blob]), media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    return StreamingResponse(iter([blob]), media_type="application/zip", headers={"Content-Disposition": safecsv.disposition(name)})
 
 
 @router.post("/backup/inspect", dependencies=[Depends(require_admin)])

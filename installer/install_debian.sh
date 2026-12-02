@@ -97,12 +97,16 @@ find "$APP_DIR/app" -type d -name __pycache__ -prune -exec rm -rf {} +
 printf '%s' "$VERSION" > "$APP_DIR/VERSION"
 
 echo "== Python environment"
-if ! "$APP_DIR/.venv/bin/python" -c 'import sys' >/dev/null 2>&1; then
-    python3 -m venv --clear "$APP_DIR/.venv"
-fi
-"$APP_DIR/.venv/bin/python" -m pip install -q --disable-pip-version-check --no-cache-dir -r "$APP_DIR/requirements.txt"
-# The service user owns the app so "Update and restart" in Admin can replace it.
+# The service user owns the app so "Update and restart" in Admin can replace it. Everything that runs
+# from the app folder therefore runs as that user too, never as root: otherwise whoever controls the
+# service could leave a program in .venv for the next install or upgrade to run with root rights.
 chown -R "$SVC_USER:$SVC_USER" "$APP_DIR" "$DATA_DIR"
+as_svc() { runuser -u "$SVC_USER" -- env HOME="$APP_DIR" "$@"; }
+if ! as_svc "$APP_DIR/.venv/bin/python" -c 'import sys' >/dev/null 2>&1; then
+    rm -rf "$APP_DIR/.venv"
+    as_svc python3 -m venv "$APP_DIR/.venv"
+fi
+as_svc "$APP_DIR/.venv/bin/python" -m pip install -q --disable-pip-version-check --no-cache-dir -r "$APP_DIR/requirements.txt"
 
 if [ "$ROLE" = hub ]; then
     echo "== Hub settings"
@@ -165,6 +169,11 @@ TimeoutStopSec=30
 Restart=always
 RestartSec=3
 NoNewPrivileges=yes
+# Files RDR writes (database, keys, snapshots) are for the service user only.
+UMask=0077
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
 # Lets the server use port 80 or 443 if those are chosen in Settings.
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 

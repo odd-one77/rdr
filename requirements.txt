@@ -1,10 +1,13 @@
-fastapi>=0.115
+fastapi>=0.165
+starlette>=1.6         # Host header, form limit and StaticFiles fixes (CVE-2026-48710, -54282, -54283)
 uvicorn[standard]>=0.30
-jinja2>=3.1
-python-multipart>=0.0.9
+h11>=0.16              # request smuggling behind a proxy (CVE-2025-43859)
+jinja2>=3.1.6          # sandbox and xmlattr fixes (CVE-2025-27516, CVE-2024-34064)
+python-multipart>=0.0.32   # upload DoS fixes (CVE-2026-53540 and others)
 openpyxl>=3.1
+defusedxml>=0.7        # openpyxl uses it when present: no entity expansion from a crafted .xlsx
 itsdangerous>=2.2
-cryptography>=42
+cryptography>=46.0.7   # CVE-2026-39892
 pystray>=0.19; sys_platform == "win32"
-pillow>=10
-pdfplumber>=0.11
+pillow>=13             # image decoder fixes
+pdfplumber>=0.11.11    # pulls pdfminer.six 20260107: crafted-PDF pickle loading fixed (CVE-2025-64512, CVE-2025-70559)

@@ -50,7 +50,8 @@
   searchEl.addEventListener('input', () => { clearTimeout(timer); const q = searchEl.value.trim(); if (!q) { resultsEl.classList.add('hidden'); return; } timer = setTimeout(() => search(q), 150); });
   searchEl.addEventListener('blur', () => setTimeout(() => resultsEl.classList.add('hidden'), 150));
   async function search(q) {
-    const d = await api(`/api/people/search?q=${encodeURIComponent(q)}`);
+    let d;
+    try { d = await api(`/api/people/search?q=${encodeURIComponent(q)}`); } catch (e) { toast('err', 'Search failed', e.message); return; }
     resultsEl.innerHTML = d.results.map(p => `<div class="item" data-id="${p.id}"><div><div class="name">${esc(p.name)}</div><div class="meta">${esc([p.dept, p.role].filter(Boolean).join(' · '))}</div>${nameNote(p)}</div><div class="counts">${p.held_count ? p.held_count + ' out' : ''}</div></div>`).join('') + (d.packs || []).map(k => `<div class="empty"><span>Bolero ${esc(k.number)} is named <b>${esc(k.pack_name)}</b>. Nobody in RDR has this ID.</span><button class="btn sm" data-pack="${esc(k.number)}" data-pack-name="${esc(k.pack_name)}">Create</button></div>`).join('') + `<div class="empty"><span>${d.results.length ? '' : 'No match'}</span><button class="btn sm" data-new>New person</button></div>`;
     resultsEl.classList.remove('hidden');
     resultsEl.querySelectorAll('.item').forEach(el => el.onmousedown = () => selectPerson(+el.dataset.id));
@@ -59,7 +60,8 @@
   }
   async function selectPerson(id, opts = {}) {
     resultsEl.classList.add('hidden');
-    const d = await api(`/api/people/${id}`);
+    let d;
+    try { d = await api(`/api/people/${id}`); } catch (e) { if (!opts.auto) toast('err', 'Could not open that person', e.message); return; }
     if (opts.auto && (state.person || !state.basket.every(x => x.status === 'out' && x.holder_id === id))) return;   // the list changed while loading
     if (opts.auto) state.autoPerson = true; else if (!state.person || state.person.id !== id) state.autoPerson = false;
     state.person = d.person; state.holdings = d.holdings; state.assignments = d.assignments; state.nameFlag = d.name_flag; searchEl.value = '';
@@ -163,11 +165,19 @@
     const grouped = {}; results.forEach(r => (grouped[r.outcome] = grouped[r.outcome] || []).push(r.label || r.si));
     Object.entries(grouped).forEach(([o, items]) => { const [k, t] = NICE[o] || ['warn', o]; toast(k, `${t} · ${items.length}`, items.join(', ')); });
   }
-  $('#btnSignIn').onclick = async () => {
-    try { const d = await post('/api/signin', { device_ids: state.basket.map(x => x.id) }); announce(d.results); state.basket = []; if (state.person) await selectPerson(state.person.id); else renderBasket(); } catch (e) { toast('err', 'Sign in failed', e.message); }
+  // One sign in or out at a time: a double tap must not send the same devices twice.
+  let sending = false;
+  const guarded = fn => async (...args) => {
+    if (sending) return;
+    sending = true;
+    try { return await fn(...args); } finally { sending = false; }
   };
+  $('#btnSignIn').onclick = guarded(async () => {
+    try { const d = await post('/api/signin', { device_ids: state.basket.map(x => x.id) }); announce(d.results); state.basket = []; if (state.person) await selectPerson(state.person.id); else renderBasket(); } catch (e) { toast('err', 'Sign in failed', e.message); }
+  });
   $('#btnSignOut').onclick = () => doSignOut([]);
-  async function doSignOut(force) {
+  const doSignOut = guarded(signOut);
+  async function signOut(force) {
     const person = state.person; if (!person) return;
     try {
       const d = await post('/api/signout', { person_id: person.id, device_ids: state.basket.map(x => x.id), force_ids: force });

@@ -40,6 +40,8 @@
       $('#lockLabel', el).textContent = l; $('#lockSub', el).textContent = s;
       if (!shown) { el.classList.add('open'); document.body.classList.add('locked'); setTimeout(() => { const pw = $('#lockPw', el); if (pw) pw.focus(); }, 80); }
     } else if (shown) { el.classList.remove('open'); document.body.classList.remove('locked'); }
+    // Everything behind the lock is out of reach: no Tab to Sign out, no scanning into the list.
+    [...document.body.children].forEach(c => { if (c !== el) c.inert = on; });
     shown = on ? a : null;
   }
   async function start(opts) {

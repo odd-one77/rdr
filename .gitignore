@@ -20,3 +20,5 @@ __pycache__/
 .claude/
 .DS_Store
 dist/
+.update-staging/
+app.previous/

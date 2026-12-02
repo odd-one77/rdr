@@ -534,7 +534,14 @@
     try { const d = await api(`/api/people/${state.person.id}`); state.holdings = d.holdings; state.assignments = d.assignments; } catch (e) { /* ignore */ }
   }
 
-  $('#btnSignIn').onclick = async () => {
+  // One sign in or out at a time: a double tap must not send the same devices twice.
+  let sending = false;
+  const guarded = fn => async (...args) => {
+    if (sending) return;
+    sending = true; document.body.classList.add('sending');
+    try { return await fn(...args); } finally { sending = false; document.body.classList.remove('sending'); }
+  };
+  $('#btnSignIn').onclick = guarded(async () => {
     if (!state.basket.length) return;
     try {
       const d = await post('/api/signin', { device_ids: state.basket.map(x => x.id) });
@@ -544,10 +551,11 @@
       if (state.person) clearPerson(); else { renderBasket(); pushState(); }
       refreshSummary(); refreshFeed(); focusScan();
     } catch (e) { toast('err', 'Sign in failed', e.message); }
-  };
+  });
 
   $('#btnSignOut').onclick = () => doSignOut([]);
-  async function doSignOut(forceIds) {
+  const doSignOut = guarded(signOut);
+  async function signOut(forceIds) {
     if (!state.basket.length) return;
     // One group per person: the selected person normally, each recipient when someone is collecting.
     const groups = {};
@@ -649,6 +657,7 @@
 
   // ---- keyboard: a barcode scanner is just a fast keyboard -------------
   document.addEventListener('keydown', e => {
+    if (window.RDRLock && RDRLock.isLocked()) return;   // the desk is locked: keys go to the password box only
     if (e.key === 'F2') { e.preventDefault(); searchEl.focus(); searchEl.select(); return; }
     if (e.key === 'F4') { e.preventDefault(); focusScan(); return; }
     if (e.key === 'F3') { e.preventDefault(); if (state.lastPerson) selectPerson(state.lastPerson.id); return; }
@@ -660,9 +669,10 @@
   });
 
   // ---- Bolero link: where is this person's pack, and can we flash it --------------
-  let packLiveTimer = null;
+  let packLiveTimer = null, packGen = 0;
   async function refreshPackLive() {
     clearTimeout(packLiveTimer);
+    const gen = ++packGen;   // a newer call (person changed, page redrawn) takes over from this one
     const el = $('#packLive');
     if (!el) return;
     const n = el.dataset.number;
@@ -688,7 +698,7 @@
       }
       const fb = $('#btnFlash'); if (fb) fb.onclick = async () => { fb.disabled = true; try { const r = await post(`/api/bolero/pack/${encodeURIComponent(n)}/identify`, {}); toast('ok', `Flashing Bolero ${n}`, `in the charger for ${r.seconds} seconds`); } catch (e) { toast('err', 'Could not flash', e.message); } setTimeout(() => { fb.disabled = false; }, 3000); };
     } catch (e) { /* link away */ }
-    packLiveTimer = setTimeout(refreshPackLive, 4000);
+    if (gen === packGen) packLiveTimer = setTimeout(refreshPackLive, 4000);   // only the newest call keeps polling
   }
 
   // ---- menu drawer -----------------------------------------------------------

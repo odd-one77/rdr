@@ -10,7 +10,7 @@ import re
 import sqlite3
 from typing import Iterable, Optional
 
-from ..db import now_iso
+from ..db import now_iso, write_lock
 
 DEVICE_SELECT = """
 SELECT d.*, t.name AS type_name, t.short_code AS type_code,
@@ -292,6 +292,8 @@ def sign_out(
       reissued      - was lost/damaged, forced back into use and issued
       missing       - unknown device id
     """
+    write_lock(db)
+    device_ids = list(dict.fromkeys(device_ids))   # the same device twice in one request counts once
     force_ids = force_ids or set()
     person = person_by_id(db, person_id)
     if person is None:
@@ -341,6 +343,8 @@ def sign_out(
 
 def sign_in(db: sqlite3.Connection, device_ids: list[int], tech: Optional[dict]) -> list[dict]:
     """Return devices to stock. Already-in devices are left alone but still timestamped."""
+    write_lock(db)
+    device_ids = list(dict.fromkeys(device_ids))
     devices = devices_by_ids(db, device_ids)
     results = []
     for did in device_ids:
@@ -373,6 +377,7 @@ def mark_status(
     """Mark a device lost or damaged (or restore it to 'in')."""
     if status not in ("lost", "damaged", "in"):
         raise ValueError("Bad status")
+    write_lock(db)
     d = device_by_id(db, device_id)
     if d is None:
         raise ValueError("Unknown device")
@@ -401,6 +406,7 @@ def swap(
 
     ``old_status`` is what happens to the returned item: damaged, lost or in.
     """
+    write_lock(db)
     old = device_by_id(db, old_device_id)
     new = device_by_id(db, new_device_id)
     if old is None or new is None:

@@ -31,6 +31,11 @@ DEFAULT_CONFIG = {
 RESTART_EXIT_CODE = 3
 
 
+if os.name == "posix":
+    # Database, snapshots, imports and keys hold people's details and secrets: this account only.
+    os.umask(0o077)
+
+
 def ensure_dirs() -> None:
     for d in (DATA_DIR, UPLOAD_DIR, IMPORT_DIR):
         d.mkdir(parents=True, exist_ok=True)

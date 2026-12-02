@@ -175,13 +175,35 @@ def set_cookie(response, request: Request, name: str, value: str, max_age: int) 
     response.set_cookie(name, value, max_age=max_age, samesite="lax", httponly=True, secure=request_is_https(request), path="/")
 
 
-def admin_token(db: sqlite3.Connection | None = None) -> str:
+def admin_token(db: sqlite3.Connection | None = None, sid: str = "") -> str:
     if db is None:
         with get_db() as own:
             stored = get_setting(own, "admin_password_hash") or ""
     else:
         stored = get_setting(db, "admin_password_hash") or ""
-    return serializer().dumps({"admin": _bound_to(stored), "ts": int(time.time()), "nonce": secrets.token_hex(8)})
+    return serializer().dumps({"admin": _bound_to(stored), "ts": int(time.time()), "sid": sid or secrets.token_hex(8)})
+
+
+def admin_sid(request: Request) -> str:
+    """The login this admin cookie belongs to; it stays the same as the cookie is refreshed."""
+    try:
+        return str(serializer().loads(request.cookies.get(ADMIN_COOKIE, "")).get("sid") or "")
+    except (BadSignature, ValueError, TypeError, AttributeError):
+        return ""
+
+
+def end_admin_session(db: sqlite3.Connection, sid: str) -> None:
+    """Log out on the server too: a copy of the cookie stops working, not only the browser's own."""
+    if not sid:
+        return
+    import json
+    now = int(time.time())
+    try:
+        ended = {k: v for k, v in json.loads(get_setting(db, "admin_logged_out") or "{}").items() if now - v < ADMIN_IDLE_SECONDS}
+    except ValueError:
+        ended = {}
+    ended[sid] = now
+    set_setting(db, "admin_logged_out", json.dumps(ended))
 
 
 def is_admin(request: Request) -> bool:
@@ -198,7 +220,11 @@ def is_admin(request: Request) -> bool:
         return False
     with get_db() as db:
         stored = get_setting(db, "admin_password_hash")
-    return bool(stored) and hmac.compare_digest(str(data["admin"]), _bound_to(stored))
+        ended = get_setting(db, "admin_logged_out") or ""
+    if not stored or not hmac.compare_digest(str(data["admin"]), _bound_to(stored)):
+        return False
+    sid = str(data.get("sid") or "")
+    return not (sid and f'"{sid}"' in ended)
 
 
 def tech_token(tech_id: int, site_id: int) -> str:

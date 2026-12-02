@@ -219,6 +219,13 @@ def connect() -> sqlite3.Connection:
     return open_db(current_db_path())   # every commit reaches the disk before we answer (synchronous=FULL)
 
 
+def write_lock(db: sqlite3.Connection) -> None:
+    """Take SQLite's write lock before reading what a write depends on, so two kiosks (or a double tap)
+    cannot both see a device as in and both sign it out. Held until get_db commits."""
+    if not db.in_transaction:
+        db.execute("BEGIN IMMEDIATE")
+
+
 @contextmanager
 def get_db() -> Iterator[sqlite3.Connection]:
     conn = connect()
@@ -246,7 +253,7 @@ MIGRATIONS = [
 # Integer ids differ between copies; the uid does not. A counter records that the data changed at all.
 SYNCED_TABLES = ("sites", "device_types", "techs", "people", "devices", "assignments", "transactions")
 # settings that belong to the machine, not the event: never synced, kept when an event is pulled
-LOCAL_SETTING_KEYS = ("admin_password_hash",)
+LOCAL_SETTING_KEYS = ("admin_password_hash", "admin_logged_out")
 LOCAL_SETTING_PREFIXES = ("away:", "hub_")
 _LOCAL_SQL = " AND ".join([f"{{row}}.key <> '{k}'" for k in LOCAL_SETTING_KEYS] + [f"{{row}}.key NOT LIKE '{p}%'" for p in LOCAL_SETTING_PREFIXES])
 

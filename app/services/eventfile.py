@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import shutil
 import re
 import sqlite3
 import tempfile
@@ -19,6 +20,8 @@ from .. import __version__
 from ..db import LOCAL_SETTING_KEYS, LOCAL_SETTING_PREFIXES, changes, init_db, is_local_setting, open_db, using_db
 
 MAX_BYTES = 256 * 1024 * 1024
+MAX_DB = 2 * 1024 ** 3          # unpacked database
+MAX_LOGO = 16 * 1024 ** 2
 _LOGO = re.compile(r"^event-logo\.(png|jpe?g|svg|webp|gif)$")
 
 
@@ -77,8 +80,14 @@ def unpack(blob: bytes, dest: Path) -> dict:
     names = set(zf.namelist())
     if "rdr.db" not in names:
         raise ValueError("Not an RDR event file")
+    # Sizes as unpacked, checked before unpacking: a small zip can hold gigabytes of zeros.
+    limits = {"rdr.db": MAX_DB, "manifest.json": 64 * 1024}
+    for i in zf.infolist():
+        if i.file_size > limits.get(i.filename, MAX_LOGO):
+            raise ValueError("That event file holds more than an event (unpacked size too large)")
     manifest = json.loads(zf.read("manifest.json")) if "manifest.json" in names else {}
-    dest.write_bytes(zf.read("rdr.db"))
+    with zf.open("rdr.db") as src, open(dest, "wb") as out:
+        shutil.copyfileobj(src, out, 1024 * 1024)
     con = sqlite3.connect(dest)
     try:
         ok = con.execute("PRAGMA quick_check").fetchone()[0]
@@ -120,6 +129,11 @@ def replace_live(live_path: Path, new_path: Path, upload_dir: Optional[Path] = N
     con = open_db(live_path)
     try:
         with con:
+            # This machine's own settings come only from this machine: whatever the file carried for them
+            # (an admin password hash, hub keys) is dropped, even where this machine had none.
+            for (k,) in con.execute("SELECT key FROM settings").fetchall():
+                if is_local_setting(k):
+                    con.execute("DELETE FROM settings WHERE key = ?", (k,))
             for k, v in keep_settings:
                 con.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (k, v))
             con.execute("DELETE FROM kiosk_state")

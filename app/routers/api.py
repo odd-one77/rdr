@@ -28,6 +28,16 @@ def require_tech(request: Request) -> dict:
     return tech
 
 
+def require_desk(request: Request) -> dict:
+    """A tech session at a desk that is not locked: Away from desk stops sign in and out on the server too,
+    not only behind the overlay (a second browser or phone could otherwise carry on)."""
+    tech = require_tech(request)
+    with get_db() as db:
+        if away.get(db, tech["site_id"]):
+            raise HTTPException(status_code=423, detail="This desk is locked (away from desk). Unlock it with the admin password first.")
+    return tech
+
+
 def require_staff(request: Request) -> None:
     """A tech session or Admin: for figures nobody outside the desk needs."""
     if is_admin(request):
@@ -91,7 +101,7 @@ class BoleroNameChoice(BaseModel):
 
 
 @router.post("/people/{person_id}/bolero-name")
-def person_bolero_name(person_id: int, body: BoleroNameChoice, tech: dict = Depends(require_tech)):
+def person_bolero_name(person_id: int, body: BoleroNameChoice, tech: dict = Depends(require_desk)):
     """The tech's answer when the name on the person's pack differs: use it, or keep the RDR name."""
     with get_db() as db:
         p = inventory.person_by_id(db, person_id)
@@ -108,16 +118,18 @@ def person_bolero_name(person_id: int, body: BoleroNameChoice, tech: dict = Depe
 
 
 class PersonIn(BaseModel):
-    name: str = Field(min_length=1)
-    dept: str = ""
-    role: str = ""
-    phone: str = ""
-    external_id: str = ""
-    bolero_id: str = ""
+    name: str = Field(min_length=1, max_length=120)
+    dept: str = Field("", max_length=120)
+    role: str = Field("", max_length=120)
+    phone: str = Field("", max_length=40)
+    external_id: str = Field("", max_length=64)
+    bolero_id: str = Field("", max_length=16)
 
 
 @router.post("/people")
-def person_create(body: PersonIn, tech: dict = Depends(require_tech)):
+def person_create(body: PersonIn, tech: dict = Depends(require_desk)):
+    if not body.name.strip():
+        raise HTTPException(400, "Name cannot be empty")
     with get_db() as db:
         if body.external_id.strip():
             dup = db.execute("SELECT id FROM people WHERE external_id = ?", (body.external_id.strip(),)).fetchone()
@@ -128,17 +140,17 @@ def person_create(body: PersonIn, tech: dict = Depends(require_tech)):
 
 
 class PersonUpdate(BaseModel):
-    name: str | None = None
-    dept: str | None = None
-    role: str | None = None
-    phone: str | None = None
-    external_id: str | None = None
-    bolero_id: str | None = None
-    allocation: str | None = None
+    name: str | None = Field(None, max_length=120)
+    dept: str | None = Field(None, max_length=120)
+    role: str | None = Field(None, max_length=120)
+    phone: str | None = Field(None, max_length=40)
+    external_id: str | None = Field(None, max_length=64)
+    bolero_id: str | None = Field(None, max_length=16)
+    allocation: str | None = Field(None, max_length=200)
 
 
 @router.post("/people/{person_id}")
-def person_update(person_id: int, body: PersonUpdate, tech: dict = Depends(require_tech)):
+def person_update(person_id: int, body: PersonUpdate, tech: dict = Depends(require_desk)):
     """Quick edit from the kiosk: name, department, role, phone, IDs."""
     with get_db() as db:
         if inventory.person_by_id(db, person_id) is None:
@@ -175,15 +187,19 @@ def types(tech: dict = Depends(require_tech)):
 
 
 class QuickDevice(BaseModel):
-    si: str = Field(min_length=1)
+    si: str = Field(min_length=1, max_length=64)
     type_id: int
-    label: str = ""
+    label: str = Field("", max_length=120)
     site_specific: bool = False
 
 
 @router.post("/devices/quick")
-def device_quick(body: QuickDevice, tech: dict = Depends(require_tech)):
+def device_quick(body: QuickDevice, tech: dict = Depends(require_desk)):
+    if not inventory.norm_si(body.si):
+        raise HTTPException(400, "SI number cannot be empty")
     with get_db() as db:
+        if not db.execute("SELECT 1 FROM device_types WHERE id = ? AND active = 1", (body.type_id,)).fetchone():
+            raise HTTPException(400, "Unknown device type")
         if inventory.device_by_si(db, body.si):
             raise HTTPException(409, "Device already exists")
         d = inventory.quick_create_device(
@@ -194,13 +210,13 @@ def device_quick(body: QuickDevice, tech: dict = Depends(require_tech)):
 
 class StatusIn(BaseModel):
     status: str
-    reason: str = ""
-    note: str = ""
+    reason: str = Field("", max_length=200)
+    note: str = Field("", max_length=1000)
     keep_holder: bool = False
 
 
 @router.post("/devices/{device_id}/status")
-def device_status(device_id: int, body: StatusIn, tech: dict = Depends(require_tech)):
+def device_status(device_id: int, body: StatusIn, tech: dict = Depends(require_desk)):
     with get_db() as db:
         try:
             return inventory.mark_status(db, device_id, body.status, tech, body.reason, body.note, body.keep_holder)
@@ -212,13 +228,13 @@ def device_status(device_id: int, body: StatusIn, tech: dict = Depends(require_t
 
 class SignOut(BaseModel):
     person_id: int
-    device_ids: list[int]
-    force_ids: list[int] = []
+    device_ids: list[int] = Field(max_length=500)
+    force_ids: list[int] = Field([], max_length=500)
     collector_id: int | None = None   # someone picking up on the person's behalf
 
 
 @router.post("/signout")
-def signout(body: SignOut, tech: dict = Depends(require_tech)):
+def signout(body: SignOut, tech: dict = Depends(require_desk)):
     with get_db() as db:
         try:
             results = inventory.sign_out(db, body.device_ids, body.person_id, tech, set(body.force_ids), collector_id=body.collector_id)
@@ -228,11 +244,11 @@ def signout(body: SignOut, tech: dict = Depends(require_tech)):
 
 
 class SignIn(BaseModel):
-    device_ids: list[int]
+    device_ids: list[int] = Field(max_length=500)
 
 
 @router.post("/signin")
-def signin(body: SignIn, tech: dict = Depends(require_tech)):
+def signin(body: SignIn, tech: dict = Depends(require_desk)):
     with get_db() as db:
         results = inventory.sign_in(db, body.device_ids, tech)
         return {"results": results, "summary": inventory.summary(db, tech["site_id"])}
@@ -240,14 +256,14 @@ def signin(body: SignIn, tech: dict = Depends(require_tech)):
 
 class SwapIn(BaseModel):
     old_device_id: int
-    new_si: str
-    reason: str = "damaged"
-    note: str = ""
+    new_si: str = Field(max_length=64)
+    reason: str = Field("damaged", max_length=200)
+    note: str = Field("", max_length=1000)
     old_status: str = "damaged"
 
 
 @router.post("/swap")
-def swap(body: SwapIn, tech: dict = Depends(require_tech)):
+def swap(body: SwapIn, tech: dict = Depends(require_desk)):
     with get_db() as db:
         new = inventory.device_by_si(db, body.new_si)
         if new is None:
@@ -271,7 +287,7 @@ def recent(request: Request, limit: int = 25, scope: str = "site"):
     with get_db() as db:
         tech = live_tech(db, request)
         site_id = tech["site_id"] if (tech and scope == "site") else None
-        rows = inventory.transactions(db, limit=min(limit, 200), site_id=site_id)
+        rows = inventory.transactions(db, limit=max(1, min(limit, 200)), site_id=site_id)
         return {"transactions": [dict(r) for r in rows]}
 
 
@@ -281,7 +297,7 @@ def bolero_pack(number: str, tech: dict = Depends(require_tech)):
 
 
 @router.post("/bolero/pack/{number}/identify")
-def bolero_identify(number: str, tech: dict = Depends(require_tech)):
+def bolero_identify(number: str, tech: dict = Depends(require_desk)):
     try:
         return bolero.identify(number)
     except ValueError as e:

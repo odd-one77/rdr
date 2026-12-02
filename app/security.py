@@ -22,6 +22,7 @@ Wrong passwords and codes are counted per client address by ``limiter``.
 from __future__ import annotations
 
 import ipaddress
+import re
 import json
 import secrets
 import socket
@@ -40,9 +41,20 @@ from .config import load_config
 FORWARD_HEADERS = ("x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-port", "forwarded",
                    "x-real-ip", "cf-connecting-ip", "true-client-ip", "via")
 # names that never resolve on the public internet, plus common router domains
-LOCAL_SUFFIXES = (".local", ".lan", ".home", ".internal", ".home.arpa", ".localdomain", ".localhost", ".fritz.box",
+LOCAL_SUFFIXES = (".local", ".lan", ".home", ".internal", ".home.arpa", ".localdomain", ".localhost",
                   ".corp", ".intranet", ".private", ".localnet")
 UNSAFE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
+_HUB_DESK = re.compile(r"^/hub/(pick|events/\d+/open)/?$")   # hub pages a tech uses; the rest of /hub is the hub's admin
+
+
+def _admin_path(path: str) -> bool:
+    """Pages that "Admin is local only" covers: /admin, and on a hub its own admin pages under /hub
+    (not the node API, which carries its own key, and not the tech's event picker)."""
+    if path == "/admin" or path.startswith("/admin/"):
+        return True
+    if path == "/hub" or path.startswith("/hub/"):
+        return not path.startswith("/hub/api/") and not _HUB_DESK.match(path)
+    return False
 # what a browser without the access code may still load: the code form, its stylesheet and logo, the up check
 OPEN_PATHS = ("/access", "/api/ping", "/favicon.ico")
 OPEN_PREFIXES = ("/static/",)
@@ -275,6 +287,9 @@ class Limiter:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._fails: dict[tuple[str, str], list[float]] = {}
+        # Tries let through but not yet answered. Checking a password takes a moment, so without these
+        # forty guesses sent at once would all pass wait() before the first wrong one is counted.
+        self._pending: dict[tuple[str, str], list[float]] = {}
 
     def _keys(self, kind: str, origin: Origin) -> list[tuple[tuple[str, str], int]]:
         keys = [((kind, origin.client), self.FREE)]
@@ -290,8 +305,15 @@ class Limiter:
             self._fails[key] = fails
         else:
             self._fails.pop(key, None)
-        if len(fails) < free:
+        pending = [t for t in self._pending.get(key, ()) if now - t < 30]
+        if pending:
+            self._pending[key] = pending
+        else:
+            self._pending.pop(key, None)
+        if len(fails) + len(pending) < free:
             return 0
+        if len(fails) < free:
+            return 1   # the remaining tries are being checked right now: ask again in a moment
         until = fails[-1] + min(self.WINDOW, 30 * 2 ** min(len(fails) - free, 10))
         return max(0, int(until - now + 0.999))
 
@@ -299,13 +321,27 @@ class Limiter:
         """Seconds this client still has to wait before another try, 0 when it may try now."""
         now = time.time()
         with self._lock:
-            return max(self._locked_for(key, free, now) for key, free in self._keys(kind, origin))
+            keys = self._keys(kind, origin)
+            wait = max(self._locked_for(key, free, now) for key, free in keys)
+            if not wait:   # this try counts against the allowance until fail() or ok() says how it went
+                for key, _ in keys:
+                    self._pending.setdefault(key, []).append(now)
+            return wait
+
+    def _settle(self, kind: str, origin: Origin) -> None:
+        for key, _ in self._keys(kind, origin):
+            p = self._pending.get(key)
+            if p:
+                p.pop(0)
+                if not p:
+                    self._pending.pop(key, None)
 
     def fail(self, kind: str, origin: Origin) -> None:
         now = time.time()
         with self._lock:
             if len(self._fails) > 20000:   # a flood of forged addresses must not eat the memory
                 self._fails = {k: v for k, v in self._fails.items() if now - v[-1] < self.WINDOW}
+            self._settle(kind, origin)
             for key, _ in self._keys(kind, origin):
                 self._fails.setdefault(key, []).append(now)
         via = f" through {origin.peer}" if origin.peer != origin.client else ""
@@ -313,11 +349,13 @@ class Limiter:
 
     def ok(self, kind: str, origin: Origin) -> None:
         with self._lock:
+            self._settle(kind, origin)
             self._fails.pop((kind, origin.client), None)
 
     def reset(self) -> None:
         with self._lock:
             self._fails.clear()
+            self._pending.clear()
 
 
 limiter = Limiter()
@@ -482,7 +520,7 @@ class SecurityMiddleware:
                            "This RDR only answers on its local network.",
                            "To open it up, set an access code under Settings, Remote access, from a computer on the local network.",
                            api=api), None
-        if origin.remote and path.startswith("/admin") and not cfg.get("remote_admin"):
+        if origin.remote and _admin_path(path) and not cfg.get("remote_admin"):
             return refusal(403, "Admin is local only", "Admin is only available on the local network.",
                            "This can be changed under Settings, Remote access.", api=api), None
         if method in UNSAFE_METHODS and not same_origin(headers, cfg):

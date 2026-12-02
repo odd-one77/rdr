@@ -254,7 +254,7 @@ def _theme_colours(wb) -> dict:
 
 def _fill_hex(cell, theme: dict) -> str:
     """Solid fill of a cell as RRGGBB, or '' (white and no-fill count as none)."""
-    f = cell.fill
+    f = getattr(cell, "fill", None)
     if f is None or f.fill_type != "solid":
         return ""
     fg = f.fgColor
@@ -266,26 +266,48 @@ def _fill_hex(cell, theme: dict) -> str:
     return "" if rgb in ("", "FFFFFF") else rgb
 
 
+MAX_ROWS, MAX_COLS, MAX_PDF_PAGES = 20000, 100, 60
+
+
 def parse_file(filename: str, content: bytes) -> tuple[list[list[str]], list[list[str]], list[str]]:
     """Return (raw rows, raw fills, sheet names). The header row is chosen afterwards."""
     name = filename.lower()
     sheets: list[str] = []
     fills: list[list[str]] = []
     if name.endswith((".xlsx", ".xlsm")):
-        wb = load_workbook(io.BytesIO(content), data_only=True)
-        sheets = wb.sheetnames
-        ws = wb[sheets[0]]
-        theme = _theme_colours(wb)
-        raw, fills = [], []
-        for row in ws.iter_rows():
-            raw.append([_clean(c.value) for c in row])
-            fills.append([_fill_hex(c, theme) for c in row])
+        # Streamed and capped: a sheet formatted down to row 1,048,576 (common in client spreadsheets,
+        # or done on purpose) would otherwise be walked cell by cell into gigabytes of memory.
+        wb = load_workbook(io.BytesIO(content), data_only=True, read_only=True)
+        try:
+            sheets = wb.sheetnames
+            ws = wb[sheets[0]]
+            theme = _theme_colours(wb)
+            raw, fills, blank = [], [], 0
+            for row in ws.iter_rows(max_row=MAX_ROWS, max_col=MAX_COLS):
+                values = [_clean(c.value) for c in row]
+                if any(values):
+                    blank = 0
+                else:
+                    blank += 1
+                    if blank > 500:   # the list has ended; the rest is formatting
+                        break
+                raw.append(values)
+                fills.append([_fill_hex(c, theme) for c in row])
+            while raw and not any(raw[-1]):
+                raw.pop(); fills.pop()
+            width = max((max((i + 1 for i, v in enumerate(r) if v), default=0) for r in raw), default=0)
+            raw = [r[:width] for r in raw]
+            fills = [f[:width] for f in fills]
+        finally:
+            wb.close()
     elif name.endswith(".pdf"):
         try:
             import pdfplumber
         except ImportError as e:  # pragma: no cover
             raise ValueError("PDF import needs the pdfplumber package. Run Update & restart to install requirements.") from e
         with pdfplumber.open(io.BytesIO(content)) as pdf:
+            if len(pdf.pages) > MAX_PDF_PAGES:
+                raise ValueError(f"This PDF has {len(pdf.pages)} pages; a delivery note this long is not expected (limit {MAX_PDF_PAGES}).")
             text = "\n".join((pg.extract_text() or "") for pg in pdf.pages)
         rows = parse_delivery_text(text)
         if not rows:

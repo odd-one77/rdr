@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import shutil
 import sqlite3
 import tempfile
@@ -25,7 +26,14 @@ from ..config import CONFIG_PATH, DATA_DIR, DB_PATH, UPLOAD_DIR, ensure_dirs, lo
 
 SENSITIVE_KEYS = ("github_token", "bolero_admin_password")   # in an export only when asked for
 # How this machine is reached from outside belongs to the machine: never exported, never replaced by a restore
-MACHINE_KEYS = ("access_code_hash", "remote_access", "access_scope", "trusted_proxies", "public_hosts", "local_hosts", "remote_admin")
+# This machine's link to a hub, its role and where it takes updates from also stay: a backup from elsewhere
+# (or a doctored one) must not point Update at another repository or make this node act as another.
+MACHINE_KEYS = ("access_code_hash", "remote_access", "access_scope", "trusted_proxies", "public_hosts", "local_hosts", "remote_admin",
+                "hub_url", "hub_key", "hub_pin", "role", "github_repo")
+# Restored uploads are flat logo files: a plain name, nothing that could climb out of the uploads folder.
+_UPLOAD_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
+MAX_UNPACKED = 2 * 1024 ** 3      # a zip bomb stops here, not when the disk is full
+MAX_UPLOAD_FILE = 16 * 1024 ** 2
 
 
 def create(include_token: bool = False) -> tuple[str, bytes]:
@@ -59,6 +67,8 @@ def inspect(blob: bytes) -> dict:
     """Validate an uploaded backup and describe it without applying it."""
     with zipfile.ZipFile(io.BytesIO(blob)) as zf:
         names = set(zf.namelist())
+        if sum(i.file_size for i in zf.infolist()) > MAX_UNPACKED:
+            raise ValueError("The backup unpacks to more than 2 GB: not an RDR backup")
         if "rdr.db" not in names:
             raise ValueError("Not an RDR backup: rdr.db is missing")
         manifest = json.loads(zf.read("manifest.json")) if "manifest.json" in names else {}
@@ -103,11 +113,15 @@ def restore(blob: bytes, restore_config: bool = True) -> dict:
         if UPLOAD_DIR.exists():
             shutil.rmtree(UPLOAD_DIR)
         UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-        for n in zf.namelist():
-            if n.startswith("uploads/") and not n.endswith("/") and ".." not in n:
-                dest = UPLOAD_DIR / n[len("uploads/"):]
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_bytes(zf.read(n))
+        root = UPLOAD_DIR.resolve()
+        for i in zf.infolist():
+            name = i.filename[len("uploads/"):] if i.filename.startswith("uploads/") else None
+            if not name or not _UPLOAD_NAME.match(name) or i.file_size > MAX_UPLOAD_FILE:
+                continue   # anything else in the zip is not ours to write (zip slip, absolute paths, sub-folders)
+            dest = (root / name).resolve()
+            if dest.parent != root:
+                continue
+            dest.write_bytes(zf.read(i))
         if restore_config and "config.json" in zf.namelist():
             current = load_config()
             incoming = json.loads(zf.read("config.json"))

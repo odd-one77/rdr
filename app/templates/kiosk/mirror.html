@@ -148,7 +148,8 @@
       ${held.length ? heading('Already with you') + `<ul class="items">${held.map(g => item(g, true)).join('')}</ul>` : ''}
       ${now.length ? heading('Being processed') + `<ul class="items">${now.map(g => item(g)).join('')}</ul>` : ''}`, mode);
   }
-  setInterval(tick, 1000); tick();
+  // one poll at a time: while the server is slow, polls wait for each other instead of piling up
+  (async function loop(){ await tick(); setTimeout(loop, 1000); })();
   // ---- live configuration: header, site name, feed and layout follow admin edits without a reload
   let configVersion = null, FEED = {{ feed | tojson }};
   const setText = (id, text) => { const el = document.getElementById(id); if (el && el.textContent !== text) { el.textContent = text; el.classList.remove('live-swap'); void el.offsetWidth; el.classList.add('live-swap'); } };

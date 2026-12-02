@@ -55,7 +55,7 @@ def is_mobile(request: Request) -> bool:
     return any(m in ua for m in MOBILE_MARKERS)
 
 
-PRIVATE_CONFIG = ("access_code_hash", "github_token", "trusted_proxies")
+PRIVATE_CONFIG = ("access_code_hash", "github_token", "trusted_proxies", "bolero_admin_password", "hub_key", "hub_pin")
 
 
 def base_context(request: Request) -> dict:
@@ -166,10 +166,11 @@ def create_app() -> FastAPI:
             response.headers["Cache-Control"] = "no-cache, must-revalidate"
         elif not request.url.path.startswith(("/uploads/", "/streams/")):
             response.headers.setdefault("Cache-Control", "no-store")
-        if (request.url.path.startswith("/admin") and request.url.path not in ("/admin/logout", "/admin/settings/password")
+        from .security import _admin_path   # /admin, and on a hub its admin pages under /hub
+        if (_admin_path(request.url.path) and request.url.path not in ("/admin/logout", "/admin/settings/password")
                 and "set-cookie" not in response.headers and is_admin(request)):
-            from .auth import ADMIN_COOKIE, admin_token, set_cookie
-            set_cookie(response, request, ADMIN_COOKIE, admin_token(), 60 * 60 * 12)
+            from .auth import ADMIN_COOKIE, admin_sid, admin_token, set_cookie
+            set_cookie(response, request, ADMIN_COOKIE, admin_token(sid=admin_sid(request)), 60 * 60 * 12)
         return response
 
     # on the hub: which event's database this request works on (inside the security checks)
@@ -188,6 +189,24 @@ def create_app() -> FastAPI:
         page = render(request, "error.html", title="Not found", detail=str(request.url.path))
         page.status_code = 404
         return page
+
+    import sqlite3
+
+    @app.exception_handler(ValueError)
+    async def bad_value(request: Request, exc):
+        # a hand-typed or stale link (?type_id=x): a plain "bad request", not a server error
+        if request.url.path.startswith("/api/") or "json" in request.headers.get("content-type", ""):
+            from fastapi.responses import JSONResponse
+            return JSONResponse({"error": "Bad request", "detail": "A value in that request is not usable."}, status_code=400)
+        page = render(request, "error.html", title="Bad request", detail="A value in that link or form is not usable. Go back and try again.")
+        page.status_code = 400
+        return page
+
+    @app.exception_handler(sqlite3.IntegrityError)
+    async def integrity(request: Request, exc):
+        # two desks creating the same SI or ID at once: the database refuses the second; say so, not a 500
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"error": "Conflict", "detail": "That already exists or refers to something that no longer exists. Reload and try again."}, status_code=409)
 
     return app
 

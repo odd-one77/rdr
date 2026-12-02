@@ -131,6 +131,9 @@ def _fingerprint(der: bytes) -> str:
     return hashlib.sha256(der).hexdigest()
 
 
+
+MAX_REPLY = 260 * 1024 * 1024   # eventfile.MAX_BYTES plus room for headers
+
 def call(method: str, path: str, body: Optional[bytes] = None, ctype: str = "application/json", timeout: float = TIMEOUT) -> tuple[int, dict, bytes]:
     """One request to the hub. HTTPS is checked against the system's trusted certificates; a hub with
     its own certificate (reached over the site to site VPN) is trusted by its pinned fingerprint."""
@@ -166,7 +169,9 @@ def call(method: str, path: str, body: Optional[bytes] = None, ctype: str = "app
             headers["Content-Type"] = ctype
         conn.request(method, base + path, body=body, headers=headers)
         resp = conn.getresponse()
-        data = resp.read()
+        data = resp.read(MAX_REPLY + 1)   # never more than an event file can be
+        if len(data) > MAX_REPLY:
+            raise HubError("The hub sent more than an event file can hold")
         hdrs = {k.lower(): v for k, v in resp.getheaders()}
         conn.close()
     except HubError:

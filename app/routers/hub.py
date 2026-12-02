@@ -5,7 +5,6 @@ Pages need the admin password. The node API under /hub/api/ is used by site node
 """
 from __future__ import annotations
 
-import csv
 import io
 import json
 
@@ -17,7 +16,7 @@ from ..auth import TECH_COOKIE, is_admin, set_cookie
 from ..config import is_hub
 from ..hubmode import EVENT_COOKIE
 from ..main import render
-from ..services import hub
+from ..services import hub, safecsv
 from .admin import _redirect
 
 router = APIRouter(prefix="/hub")
@@ -148,25 +147,32 @@ def version_save(eid: int):
 
 
 @router.get("/nodes", response_class=HTMLResponse, dependencies=[Depends(require_hub_admin)])
-def nodes_page(request: Request, key: str = ""):
-    return render(request, "hub/nodes.html", nodes=hub.nodes(), new_key=key if key.startswith("rdrn_") else "",
-                  key_for=request.query_params.get("for", ""), active="hub-nodes")
+def nodes_page(request: Request):
+    return render(request, "hub/nodes.html", nodes=hub.nodes(), new_key="", key_for="", active="hub-nodes")
 
 
-@router.post("/nodes", dependencies=[Depends(require_hub_admin)])
-def node_add(name: str = Form("")):
+def _show_key(request: Request, key: str, name: str):
+    # The key goes straight into the page, never into a URL: a redirect with ?key= would leave the
+    # node's secret in browser history and proxy logs.
+    resp = render(request, "hub/nodes.html", nodes=hub.nodes(), new_key=key, key_for=name, active="hub-nodes")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@router.post("/nodes", response_class=HTMLResponse, dependencies=[Depends(require_hub_admin)])
+def node_add(request: Request, name: str = Form("")):
     try:
         key = hub.add_node(name)
     except ValueError as e:
         return _redirect("/hub/nodes", err=str(e))
-    return RedirectResponse(f"/hub/nodes?key={key}&for={name.strip()}", status_code=303)
+    return _show_key(request, key, name.strip())
 
 
-@router.post("/nodes/{nid}/key", dependencies=[Depends(require_hub_admin)])
-def node_key(nid: int):
+@router.post("/nodes/{nid}/key", response_class=HTMLResponse, dependencies=[Depends(require_hub_admin)])
+def node_key(request: Request, nid: int):
     key = hub.new_key(nid)
     name = next((n["name"] for n in hub.nodes() if n["id"] == nid), "")
-    return RedirectResponse(f"/hub/nodes?key={key}&for={name}", status_code=303)
+    return _show_key(request, key, name)
 
 
 @router.post("/nodes/{nid}/revoke", dependencies=[Depends(require_hub_admin)])
@@ -180,7 +186,7 @@ def reports_page(request: Request, format: str = ""):
     evs = hub.events(include_archived=True)
     if format == "csv":
         buf = io.StringIO()
-        w = csv.writer(buf)
+        w = safecsv.writer(buf)
         w.writerow(["Event", "Show", "Starts", "Ends", "Node", "Sites", "People", "In", "Out", "Damaged", "Lost", "Last scan", "Archived"])
         for e in evs:
             i = e["info"]; c = i["counts"]

@@ -91,7 +91,8 @@ def test_node_runs_event_and_syncs(hub_server, client, keep_node_data):
     from app.services import node
     from app.db import get_db
     r = hc.post("/hub/nodes", data={"name": "Gate node"})
-    key = re.search(r"key=(rdrn_[^&]+)", r.headers["location"]).group(1)
+    assert r.status_code == 200 and "location" not in r.headers   # the key is shown in the page, never put in a URL
+    key = re.search(r"(rdrn_[A-Za-z0-9_-]+)", r.text).group(1)
     eid = int(re.search(r'href="/hub/events/(\d+)"><b>Harbour Festival</b>', hc.get("/hub").text).group(1))
 
     _admin(client)

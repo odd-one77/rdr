@@ -12,7 +12,7 @@ import ipaddress
 import socket
 from pathlib import Path
 
-from ..config import DATA_DIR, ensure_dirs
+from ..config import DATA_DIR, ensure_dirs, write_private
 
 CERT_DIR = DATA_DIR / "certs"
 CA_KEY, CA_CRT = CERT_DIR / "rdr-ca.key", CERT_DIR / "rdr-ca.crt"
@@ -34,7 +34,8 @@ def _lan_ips() -> list[str]:
 
 def _write_key(path: Path, key) -> None:
     from cryptography.hazmat.primitives import serialization
-    path.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    # only this account may read it: with the CA key, anyone could make certificates the phones trust
+    write_private(path, key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode("ascii"))
 
 
 def _load_ca():
@@ -47,6 +48,12 @@ def _load_ca():
 
 def ensure_ca() -> None:
     if CA_KEY.exists() and CA_CRT.exists():
+        for k in (CA_KEY, SRV_KEY):   # keys made by older versions were readable by other local accounts
+            try:
+                if k.exists():
+                    k.chmod(0o600)
+            except OSError:
+                pass
         return
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization

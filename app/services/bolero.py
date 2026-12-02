@@ -24,6 +24,7 @@ What RDR uses it for:
 from __future__ import annotations
 
 import base64
+import ipaddress
 import json
 import re
 import threading
@@ -112,24 +113,48 @@ def configure(host: str, enabled: bool, admin_password: Optional[str], clear_pas
 
 
 def _is_private(host: str) -> bool:
-    """Antennas live on the show LAN; refuse anything else so a typo cannot hit the internet."""
-    h = host.split(":")[0]
-    if h in ("localhost",) or h.startswith("127."):
-        return True
-    m = re.match(r"^(\d+)\.(\d+)\.\d+\.\d+$", h)
+    """Antennas live on the show LAN; refuse anything else so a typo cannot hit the internet.
+    Only a literal address (optionally :port) counts: a name like 127.example.com could point anywhere."""
+    m = re.fullmatch(r"(\d{1,3}(?:\.\d{1,3}){3})(?::(\d{1,5}))?", host.strip())
     if not m:
+        return host.strip().split(":")[0] == "localhost" and re.fullmatch(r"localhost(?::\d{1,5})?", host.strip()) is not None
+    try:
+        ip = ipaddress.IPv4Address(m.group(1))
+    except ValueError:
         return False
-    a, b = int(m.group(1)), int(m.group(2))
-    return a == 10 or (a == 172 and 16 <= b <= 31) or (a == 192 and b == 168) or (a == 169 and b == 254)
+    if str(ip) == "169.254.169.254":   # cloud metadata service on a hosted hub, never an antenna
+        return False
+    return ip.is_loopback or any(ip in n for n in _LAN)
+
+
+
+
+def _safe_resource(resource: str) -> bool:
+    """Plain path segments only: no '..', encoded characters, queries or empty parts that an antenna's
+    web server might resolve to a different resource than the guards below looked at."""
+    parts = resource.strip("/").split("/")
+    return bool(resource.strip("/")) and all(re.fullmatch(r"[A-Za-z0-9_-]+", p) for p in parts)
 
 
 # -- http -----------------------------------------------------------------------
+
+_LAN = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16")]
+
+
+class _Refuse(urllib.request.HTTPRedirectHandler):
+    """An antenna never redirects. Following one would carry the Authorization header (with the admin
+    password on Identify) to wherever it points, and show that machine's answer in the explorer."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, "Redirect refused (antennas do not redirect)", headers, fp)
+
+
+_NO_REDIRECT = urllib.request.build_opener(_Refuse)
 
 def _charger_locate(method: str, resource: str, body: Optional[dict]) -> bool:
     """The one write RDR may send: Identify addressed to a charger resource. The antenna's own
     `locate` and `bp/<id>/locate` flash a pack wherever it is (it may be on someone's belt), so
     they are refused here, as is any body that names packs (`nodes`) rather than charger bays."""
-    if method != "POST":
+    if method != "POST" or not _safe_resource(resource):
         return False
     parts = resource.strip("/").split("/")
     with _lock:
@@ -144,7 +169,7 @@ def _charger_locate(method: str, resource: str, body: Optional[dict]) -> bool:
 def _pack_locate(method: str, resource: str, body: Optional[dict]) -> bool:
     """The pack's own locate (CommsCheck: POST locate {active, nodes: [{id}]}, or bp/<id>/locate). It flashes
     and buzzes a pack wherever it is, so only the admin tester's test mode may send it."""
-    if method != "POST":
+    if method != "POST" or not _safe_resource(resource):
         return False
     r = resource.strip("/")
     if r == "locate":
@@ -168,7 +193,9 @@ def _request(host: str, resource: str, method: str = "GET", body: Optional[dict]
     if data is not None:
         req.add_header("Content-Type", "application/json")
     req.add_header("Authorization", "Basic " + base64.b64encode(f"{auth[0]}:{auth[1]}".encode()).decode())
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    if ".." in resource or "%" in resource or "\\" in resource:
+        raise ValueError("Bad resource name")
+    with _NO_REDIRECT.open(req, timeout=timeout) as resp:
         raw = resp.read(MAX_BYTES)
     if not raw:
         return None
@@ -179,8 +206,12 @@ def _request(host: str, resource: str, method: str = "GET", body: Optional[dict]
 
 
 def read(resource: str, host: Optional[str] = None) -> Any:
-    """GET any /rest resource with the read-only account (used by the explorer and the poller)."""
-    host = host or (settings()["hosts"] or [""])[0]
+    """GET any /rest resource with the read-only account (used by the explorer and the poller).
+    Only the configured antennas: the explorer is not a way to reach other machines on the network."""
+    configured = settings()["hosts"]
+    if host and host not in configured:
+        raise ValueError("Pick one of the antenna addresses saved above")
+    host = host or (configured or [""])[0]
     if not host:
         raise ValueError("No antenna address configured")
     return _request(host, resource)
