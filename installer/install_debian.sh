@@ -187,7 +187,14 @@ systemctl restart rdr
 echo "== Waiting for RDR to answer on port $PORT"
 UP=0
 for _ in $(seq 1 60); do
-    if python3 -c 'import sys, urllib.request; urllib.request.urlopen("http://%s:%s/" % (sys.argv[1], sys.argv[2]), timeout=2).read(1)' "$HOST" "$PORT" >/dev/null 2>&1; then
+    # any HTTP answer means RDR is up: on a hub behind Caddy, 127.0.0.1 is the listed proxy, so a direct
+    # request from it counts as remote and gets "Remote access is off" (403) until remote access is set up
+    if python3 -c '
+import sys, urllib.error, urllib.request
+try:
+    urllib.request.urlopen("http://%s:%s/" % (sys.argv[1], sys.argv[2]), timeout=2).read(1)
+except urllib.error.HTTPError:
+    pass' "$HOST" "$PORT" >/dev/null 2>&1; then
         UP=1
         break
     fi
