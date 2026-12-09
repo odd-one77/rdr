@@ -1140,7 +1140,7 @@ def backup_page(request: Request, token: str = ""):
         staged = IMPORT_DIR / f"backup-{token}.zip"
         if token.replace("-", "").replace("_", "").isalnum() and staged.exists():
             try:
-                pending = backup.inspect(staged.read_bytes())
+                pending = backup.inspect(staged)
                 pending["token"] = token
             except ValueError as e:
                 staged.unlink(missing_ok=True)
@@ -1182,16 +1182,29 @@ def backup_export(include_token: str = Form("")):
 
 
 @router.post("/backup/inspect", dependencies=[Depends(require_admin)])
-async def backup_inspect(file: UploadFile = File(...)):
+def backup_inspect(file: UploadFile = File(...)):
     import secrets
-    blob = await file.read()
-    try:
-        backup.inspect(blob)
-    except (ValueError, Exception) as e:  # noqa: BLE001 - bad zip, bad db
-        return _redirect("/admin/backup", err=f"Not a usable backup: {e}")
-    token = secrets.token_urlsafe(8)
+    import shutil
+    import time
     IMPORT_DIR.mkdir(parents=True, exist_ok=True)
-    (IMPORT_DIR / f"backup-{token}.zip").write_bytes(blob)
+    # one upload waiting to be restored at a time; older ones (up to 512 MB each) would only fill the disk
+    for old in IMPORT_DIR.glob("backup-*.zip"):
+        old.unlink(missing_ok=True)
+    for old in IMPORT_DIR.glob("*.json"):   # spreadsheet imports left half way, after a day
+        try:
+            if time.time() - old.stat().st_mtime > 86400:
+                old.unlink()
+        except OSError:
+            pass
+    token = secrets.token_urlsafe(8)
+    staged = IMPORT_DIR / f"backup-{token}.zip"
+    with open(staged, "wb") as out:   # copied from the upload's own temp file, never held in memory whole
+        shutil.copyfileobj(file.file, out, 1024 * 1024)
+    try:
+        backup.inspect(staged)
+    except (ValueError, Exception) as e:  # noqa: BLE001 - bad zip, bad db
+        staged.unlink(missing_ok=True)
+        return _redirect("/admin/backup", err=f"Not a usable backup: {e}")
     return _redirect(f"/admin/backup?token={token}")
 
 
@@ -1205,7 +1218,7 @@ def backup_restore(token: str = Form(...), confirm: str = Form(""), restore_conf
     if confirm != "RESTORE":
         return _redirect(f"/admin/backup?token={token}", err="Type RESTORE to confirm")
     try:
-        info = backup.restore(staged.read_bytes(), restore_config=bool(restore_config))
+        info = backup.restore(staged, restore_config=bool(restore_config))
     except Exception as e:  # noqa: BLE001
         return _redirect("/admin/backup", err=f"Restore failed: {e}")
     staged.unlink(missing_ok=True)

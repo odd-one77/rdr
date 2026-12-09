@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 import webbrowser
 from pathlib import Path
@@ -17,6 +18,24 @@ from pathlib import Path
 from .config import DATA_DIR, RESTART_EXIT_CODE, ROOT_DIR, ensure_dirs, load_config
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+LOG_MAX = 10 * 1024 * 1024   # server.log and https.log: moved to .1 at this size, checked every minute
+# open connections one server process takes at once; more wait for a free one (uvicorn answers 503),
+# so a flood of connections cannot use up the memory. A busy site has a few dozen kiosks and phones.
+MAX_CONNECTIONS = 400
+
+
+def trim_log(path: Path, limit: int = LOG_MAX) -> None:
+    """Move a log that has grown past the limit to <name>.1 and empty it. The servers write in append
+    mode, so they carry on at the start of the emptied file."""
+    try:
+        if not path.exists() or path.stat().st_size <= limit:
+            return
+        import shutil
+        shutil.copyfile(path, path.with_name(path.name + ".1"))
+        with open(path, "r+", encoding="utf-8") as f:
+            f.truncate(0)
+    except OSError:
+        pass
 
 
 class Supervisor:
@@ -56,11 +75,7 @@ class Supervisor:
             return None
         ensure_dirs()
         path = DATA_DIR / "server.log"
-        try:
-            if path.exists() and path.stat().st_size > 5 * 1024 * 1024:
-                path.replace(DATA_DIR / "server.log.1")
-        except OSError:
-            pass
+        trim_log(path, 5 * 1024 * 1024)
         self._log = open(path, "a", encoding="utf-8", buffering=1)
         self._log.write(f"\n== RDR start {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
         return self._log
@@ -74,7 +89,7 @@ class Supervisor:
         out = {"stdout": log, "stderr": subprocess.STDOUT} if log else {}
         # The app reads forwarding headers itself, and only from proxies listed in Settings (app/security.py),
         # so uvicorn must not rewrite the client address from them.
-        safe = ["--no-proxy-headers", "--no-server-header"]
+        safe = ["--no-proxy-headers", "--no-server-header", "--limit-concurrency", str(MAX_CONNECTIONS)]
         cmd = [sys.executable, "-m", "uvicorn", "app.main:app", "--host", host, "--port", str(port), "--log-level", "warning"] + safe
         if self.reload:
             cmd.append("--reload")
@@ -86,10 +101,11 @@ class Supervisor:
             if certs.ready():
                 hport = int(cfg.get("https_port", 8443))
                 self.https_url = f"https://<this-pc>:{hport}/"
+                trim_log(DATA_DIR / "https.log", 5 * 1024 * 1024)
                 https_log = open(DATA_DIR / "https.log", "a", encoding="utf-8", buffering=1)
                 https_log.write(f"\n== https server start {time.strftime('%Y-%m-%d %H:%M:%S')} port {hport}\n")
                 self.https = subprocess.Popen(
-                    [sys.executable, "-m", "uvicorn", "app.main:app", "--host", host, "--port", str(hport), "--log-level", "info"] + safe +
+                    [sys.executable, "-m", "uvicorn", "app.main:app", "--host", host, "--port", str(hport), "--log-level", "info", "--no-access-log"] + safe +
                     ["--ssl-keyfile", str(certs.SRV_KEY), "--ssl-certfile", str(certs.SRV_CRT)],
                     cwd=ROOT_DIR, stdout=https_log, stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
         self._emit("starting")
@@ -130,6 +146,8 @@ class Supervisor:
             try:
                 urllib.request.urlopen(self.url, timeout=1).read(1)
                 return True
+            except urllib.error.HTTPError:
+                return True   # it answered (a hub behind a proxy refuses direct requests from this machine)
             except Exception:  # noqa: BLE001
                 time.sleep(0.5)
         return False
@@ -147,7 +165,7 @@ class Supervisor:
             first = False
             if self.wait_until_up():
                 self._emit("running")
-            code = self.main.wait()
+            code = self._wait_trimming_logs()
             self._terminate(self.https)
             if self._want_quit:
                 return 0
@@ -159,6 +177,16 @@ class Supervisor:
             self._emit("stopped")
             return code
         return 0
+
+    def _wait_trimming_logs(self) -> int:
+        """Wait for the server to exit, keeping its logs in size meanwhile."""
+        while True:
+            try:
+                return self.main.wait(timeout=60)
+            except subprocess.TimeoutExpired:
+                if self.log_to_file:
+                    trim_log(DATA_DIR / "server.log")
+                trim_log(DATA_DIR / "https.log")
 
     def _open_when_up(self) -> None:
         if self.wait_until_up():

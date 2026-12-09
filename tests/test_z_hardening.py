@@ -216,3 +216,52 @@ def test_bolero_never_follows_a_redirect():
         bolero._request(f"127.0.0.1:{srv.server_port}", "nodeStatus")
     srv.server_close()
     assert hits == ["/rest/nodeStatus"]
+
+
+# -- memory and disk caps -----------------------------------------------------------
+
+def test_wrong_password_tables_stay_bounded(monkeypatch):
+    monkeypatch.setattr(security.Limiter, "MAX_KEYS", 200)
+    lim = security.Limiter()
+    for i in range(1000):   # a flood of made-up addresses
+        o = security.Origin(peer=f"10.1.{i // 250}.{i % 250}", client=f"10.1.{i // 250}.{i % 250}", proxied=False,
+                            remote=False, https=False, host="rdr", proxy_listed=False)
+        lim.wait("admin password", o)
+        lim.fail("admin password", o)
+    assert len(lim._fails) <= 200 and len(lim._pending) <= 200
+    assert lim.wait("admin password", o) == 0   # the newest address is still counted, not locked by others
+
+
+def test_backup_upload_is_kept_on_disk_and_old_ones_removed(client):
+    from app.config import IMPORT_DIR
+    from app.services import backup
+    _, blob = backup.create()
+    IMPORT_DIR.mkdir(parents=True, exist_ok=True)
+    stale = IMPORT_DIR / "backup-oldupload.zip"
+    stale.write_bytes(b"left from yesterday")
+    r = client.post("/admin/backup/inspect", files={"file": ("b.zip", blob, "application/zip")})
+    assert r.status_code == 303 and "token=" in r.headers["location"]
+    assert not stale.exists() and len(list(IMPORT_DIR.glob("backup-*.zip"))) == 1
+    assert client.get(r.headers["location"]).status_code == 200
+    r = client.post("/admin/backup/inspect", files={"file": ("bad.zip", b"not a zip", "application/zip")})
+    assert "err=" in r.headers["location"] and not list(IMPORT_DIR.glob("backup-*.zip"))
+
+
+def test_logs_are_trimmed(tmp_path):
+    from app.launcher import trim_log
+    log = tmp_path / "server.log"
+    with open(log, "a") as writer:   # the server keeps writing in append mode
+        writer.write("x" * 2000); writer.flush()
+        trim_log(log, 1000)
+        writer.write("after\n"); writer.flush()
+    assert log.read_text() == "after\n" and (tmp_path / "server.log.1").stat().st_size == 2000
+
+
+def test_ffmpeg_log_is_trimmed(monkeypatch, tmp_path):
+    from app.services import streams
+    monkeypatch.setattr(streams, "_log_path", lambda sid: tmp_path / f"ffmpeg-{sid}.log")
+    monkeypatch.setattr(streams, "LOG_MAX", 1000)
+    (tmp_path / "ffmpeg-1.log").write_text("frame dropped\n" * 500 + "last warning\n")
+    streams._trim_log(1)
+    text = (tmp_path / "ffmpeg-1.log").read_text()
+    assert len(text) < 1000 and "last warning" in text

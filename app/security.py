@@ -324,9 +324,26 @@ class Limiter:
             keys = self._keys(kind, origin)
             wait = max(self._locked_for(key, free, now) for key, free in keys)
             if not wait:   # this try counts against the allowance until fail() or ok() says how it went
+                self._cap(now)
                 for key, _ in keys:
                     self._pending.setdefault(key, []).append(now)
             return wait
+
+    MAX_KEYS = 20000   # addresses remembered at once; a flood of made-up addresses must not eat the memory
+
+    def _cap(self, now: float) -> None:
+        """Keep both tables under MAX_KEYS: drop what has expired, then the addresses seen longest ago.
+        The shared "remote" and proxy entries are touched by every try, so they are never the oldest."""
+        for table, life in ((self._fails, self.WINDOW), (self._pending, 30)):
+            if len(table) < self.MAX_KEYS:
+                continue
+            for k in [k for k, v in table.items() if not v or now - v[-1] >= life]:
+                del table[k]
+            if len(table) >= self.MAX_KEYS:
+                for k in sorted(table, key=lambda k: table[k][-1])[: len(table) - self.MAX_KEYS // 2]:
+                    del table[k]
+            for v in table.values():
+                del v[:-self.FREE_REMOTE * 2]   # one address never needs more tries remembered than this
 
     def _settle(self, kind: str, origin: Origin) -> None:
         for key, _ in self._keys(kind, origin):
@@ -339,8 +356,7 @@ class Limiter:
     def fail(self, kind: str, origin: Origin) -> None:
         now = time.time()
         with self._lock:
-            if len(self._fails) > 20000:   # a flood of forged addresses must not eat the memory
-                self._fails = {k: v for k, v in self._fails.items() if now - v[-1] < self.WINDOW}
+            self._cap(now)
             self._settle(kind, origin)
             for key, _ in self._keys(kind, origin):
                 self._fails.setdefault(key, []).append(now)

@@ -181,7 +181,9 @@ def ensure_running(site_id: int, url: str, transcode: bool = False) -> dict:
         out = _site_dir(site_id)
         for f in out.glob("*"):
             f.unlink(missing_ok=True)
-        log = open(_log_path(site_id), "w", encoding="utf-8")
+        _log_path(site_id).write_text("", encoding="utf-8")
+        # append mode, so the reaper can empty the file under a running ffmpeg without leaving a hole
+        log = open(_log_path(site_id), "a", encoding="utf-8")
         proc = subprocess.Popen(_command(ffmpeg, url, out, transcode), stdout=log, stderr=subprocess.STDOUT,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         entry = {"proc": proc, "url": url, "started": now, "last_ping": now, "transcode": transcode, "log": log}
@@ -245,11 +247,28 @@ def status() -> dict:
         return {"ffmpeg": ffmpeg_path(), "streams": {sid: _public(sid, e) for sid, e in _procs.items()}}
 
 
+LOG_MAX = 1024 * 1024   # a camera that keeps dropping frames makes ffmpeg warn many times a second
+
+
+def _trim_log(site_id: int) -> None:
+    p = _log_path(site_id)
+    try:
+        if p.stat().st_size > LOG_MAX:
+            tail = _tail_log(site_id, 20)
+            with open(p, "r+", encoding="utf-8") as f:
+                f.truncate(0)
+            with open(p, "a", encoding="utf-8") as f:
+                f.write(tail.replace(" | ", "\n") + "\n")
+    except OSError:
+        pass
+
+
 def _reaper() -> None:
     while True:
         time.sleep(10)
         with _lock:
             for sid, e in list(_procs.items()):
+                _trim_log(sid)
                 if time.time() - e["last_ping"] > IDLE_STOP_SECONDS or e["proc"].poll() is not None and time.time() - e["last_ping"] > 5:
                     _stop_locked(sid)
 

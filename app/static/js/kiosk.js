@@ -761,4 +761,14 @@
   renderBasket(); refreshSummary(); refreshFeed(); pushState();
   setInterval(refreshFeed, 10000); setInterval(refreshSummary, 15000);
   focusScan();
+
+  // A browser left on one page for days slowly gains memory. Once a day, when nobody has touched the
+  // desk for ten minutes and nothing is half done, start the page afresh (only if the server answers).
+  const pageStart = Date.now(); let lastTouch = Date.now();
+  ['keydown', 'pointerdown', 'input'].forEach(t => document.addEventListener(t, () => { lastTouch = Date.now(); }, {capture: true, passive: true}));
+  setInterval(async () => {
+    if (Date.now() - pageStart < 20 * 3600e3 || Date.now() - lastTouch < 10 * 60e3) return;
+    if (state.person || state.basket.length || state.collector || $('#modalRoot').innerHTML.trim() || (window.RDRLock && RDRLock.isLocked())) return;
+    try { const r = await fetch(location.href, {cache: 'no-store'}); if (r.ok) location.reload(); } catch (e) { /* server away: stay as we are */ }
+  }, 60e3);
 })();

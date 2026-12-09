@@ -46,6 +46,10 @@ needs a LAN address the kiosk, mirror and phones can reach.
 Running the same command again upgrades to the latest release. For one named
 release end the command with `| bash -s 0.9.12`.
 
+The service is capped at 2 GB of memory (systemd restarts it within seconds if
+it ever reaches that). For a different cap put `RDR_MEMORY_MAX=3G` (or `1536M`,
+or `infinity` for none) before `bash` in the command.
+
 Without GitHub access from the container, download
 **rdr-debian-&lt;version&gt;.tar.gz** from the latest
 [GitHub release](https://github.com/odd-one77/rdr/releases/latest), copy it in
@@ -91,7 +95,7 @@ The same download builds a Debian based image:
 tar -xzf rdr-debian-0.9.12.tar.gz && cd rdr-debian-0.9.12
 docker build -t rdr .
 docker run -d --name rdr --restart unless-stopped --network host \
-  -e TZ=Europe/London -v rdr-data:/data rdr
+  --memory 2g --pids-limit 512 -e TZ=Europe/London -v rdr-data:/data rdr
 ```
 
 Host networking gives RDR the machine's own LAN address, which phones need

@@ -5,10 +5,12 @@ Pages need the admin password. The node API under /hub/api/ is used by site node
 """
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 
 from .. import __version__, security
@@ -291,16 +293,25 @@ def api_download(eid: int, node: dict = Depends(_node)):
     return Response(blob, media_type="application/zip", headers={"X-RDR-Rev": str(rev)})
 
 
+# An event file can be up to 256 MB and is held in memory while it is checked: two at a time, the rest wait.
+_UPLOADS = asyncio.Semaphore(2)
+
+
 @router.put("/api/events/{eid}/copy")
 async def api_upload(request: Request, eid: int, base: int, force: int = 0, reason: str = "node", node: dict = Depends(_node)):
     _event_or_404(eid)
-    blob = await request.body()
-    try:
-        new = hub.upload(eid, node, blob, base, force=bool(force), reason=reason if reason in ("node", "merged", "handback") else "node")
-    except PermissionError as e:
-        raise HTTPException(403, str(e))
-    except RuntimeError as e:
-        return JSONResponse({"detail": str(e), "rev": hub.rev(eid)}, status_code=409)
-    except ValueError as e:
-        raise HTTPException(400, str(e))
+    async with _UPLOADS:
+        blob = await request.body()
+        try:
+            # unpacking and checking takes a while: off the event loop, so the hub keeps answering meanwhile
+            new = await run_in_threadpool(hub.upload, eid, node, blob, base, force=bool(force),
+                                          reason=reason if reason in ("node", "merged", "handback") else "node")
+        except PermissionError as e:
+            raise HTTPException(403, str(e))
+        except RuntimeError as e:
+            return JSONResponse({"detail": str(e), "rev": hub.rev(eid)}, status_code=409)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        finally:
+            del blob
     return {"ok": True, "rev": new}

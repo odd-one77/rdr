@@ -63,9 +63,19 @@ def create(include_token: bool = False) -> tuple[str, bytes]:
     return f"rdr-backup-{stamp}.zip", buf.getvalue()
 
 
-def inspect(blob: bytes) -> dict:
+def _zip(src: bytes | Path) -> zipfile.ZipFile:
+    """A backup given as bytes, or as a file on disk (an upload is kept on disk, not in memory)."""
+    return zipfile.ZipFile(io.BytesIO(src) if isinstance(src, (bytes, bytearray)) else src)
+
+
+def _unpack_db(zf: zipfile.ZipFile, dest: Path) -> None:
+    with zf.open("rdr.db") as fin, open(dest, "wb") as fout:
+        shutil.copyfileobj(fin, fout, 1024 * 1024)   # streamed: the database can be large
+
+
+def inspect(blob: bytes | Path) -> dict:
     """Validate an uploaded backup and describe it without applying it."""
-    with zipfile.ZipFile(io.BytesIO(blob)) as zf:
+    with _zip(blob) as zf:
         names = set(zf.namelist())
         if sum(i.file_size for i in zf.infolist()) > MAX_UNPACKED:
             raise ValueError("The backup unpacks to more than 2 GB: not an RDR backup")
@@ -74,7 +84,7 @@ def inspect(blob: bytes) -> dict:
         manifest = json.loads(zf.read("manifest.json")) if "manifest.json" in names else {}
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "rdr.db"
-            p.write_bytes(zf.read("rdr.db"))
+            _unpack_db(zf, p)
             con = sqlite3.connect(p)
             try:
                 if con.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
@@ -93,15 +103,15 @@ def inspect(blob: bytes) -> dict:
         }
 
 
-def restore(blob: bytes, restore_config: bool = True) -> dict:
+def restore(blob: bytes | Path, restore_config: bool = True) -> dict:
     """Replace the live data with the backup. Caller must restart the server afterwards."""
     info = inspect(blob)
     ensure_dirs()
     from .snapshots import snapshot
     snapshot("prerestore")
-    with zipfile.ZipFile(io.BytesIO(blob)) as zf:
+    with _zip(blob) as zf:
         tmp_db = DATA_DIR / "rdr.db.restore"
-        tmp_db.write_bytes(zf.read("rdr.db"))
+        _unpack_db(zf, tmp_db)
         # Drop WAL/SHM leftovers from the old database, then swap files.
         for suffix in ("-wal", "-shm"):
             p = Path(str(DB_PATH) + suffix)

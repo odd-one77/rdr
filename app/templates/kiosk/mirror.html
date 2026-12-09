@@ -150,6 +150,15 @@
   }
   // one poll at a time: while the server is slow, polls wait for each other instead of piling up
   (async function loop(){ await tick(); setTimeout(loop, 1000); })();
+  // A browser left on one page for days slowly gains memory (video above all). Once a day, when the
+  // screen has shown the welcome for a few minutes and the server answers, start the page afresh.
+  const pageStart = Date.now(); let idleSince = 0;
+  setInterval(async () => {
+    if (lastMode !== 'idle') { idleSince = 0; return; }
+    idleSince = idleSince || Date.now();
+    if (Date.now() - pageStart < 20 * 3600e3 || Date.now() - idleSince < 3 * 60e3) return;
+    try { const r = await fetch(location.href, {cache: 'no-store'}); if (r.ok) location.reload(); } catch (e) { /* server away: keep showing what we have */ }
+  }, 60e3);
   // ---- live configuration: header, site name, feed and layout follow admin edits without a reload
   let configVersion = null, FEED = {{ feed | tojson }};
   const setText = (id, text) => { const el = document.getElementById(id); if (el && el.textContent !== text) { el.textContent = text; el.classList.remove('live-swap'); void el.offsetWidth; el.classList.add('live-swap'); } };

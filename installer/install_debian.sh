@@ -33,6 +33,14 @@ SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 die() { echo "!! $*" >&2; exit 1; }
 
 ROLE="${RDR_ROLE:-}"
+# the service's memory cap (systemd sizes: 1536M, 2G); RDR_MEMORY_MAX=infinity turns it off
+MEM_MAX="${RDR_MEMORY_MAX:-2G}"
+case "$MEM_MAX" in
+    infinity) MEM_HIGH=infinity ;;
+    *[0-9]G) MEM_HIGH="$(( ${MEM_MAX%G} * 1024 * 3 / 4 ))M" ;;
+    *[0-9]M) MEM_HIGH="$(( ${MEM_MAX%M} * 3 / 4 ))M" ;;
+    *) echo "RDR_MEMORY_MAX must be like 1536M, 2G or infinity" >&2; exit 1 ;;
+esac
 DOMAIN="${RDR_DOMAIN:-}"
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -176,6 +184,13 @@ ProtectSystem=full
 ProtectHome=yes
 # Lets the server use port 80 or 443 if those are chosen in Settings.
 AmbientCapabilities=CAP_NET_BIND_SERVICE
+# Caps, so a fault can never take the whole machine with it. Above MemoryHigh the kernel reclaims
+# memory from RDR first; at MemoryMax it stops RDR and Restart= brings it back in 3 seconds.
+# Normal use is 100-300 MB; a camera relay (ffmpeg) or a large backup or hub upload adds to that.
+MemoryHigh=$MEM_HIGH
+MemoryMax=$MEM_MAX
+TasksMax=512
+LimitNOFILE=8192
 
 [Install]
 WantedBy=multi-user.target
