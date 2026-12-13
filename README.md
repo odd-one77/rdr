@@ -357,6 +357,10 @@ What RDR does by itself:
 
 A forgotten access code is removed on the server with `python run.py --clear-access-code` (on Debian: `sudo -u rdr RDR_DATA_DIR=/var/lib/rdr /opt/rdr/.venv/bin/python /opt/rdr/run.py --clear-access-code`). That also turns remote access off.
 
+A forgotten admin password is removed the same way with `--clear-admin-password`
+(on Debian: `sudo -u rdr RDR_DATA_DIR=/var/lib/rdr /opt/rdr/.venv/bin/python /opt/rdr/run.py --clear-admin-password`).
+The next visit to Admin from the local network asks for a new one. Data is not touched.
+
 ## Backup and moving machines
 
 Backup and restore in Admin exports one zip with the database, logo and server

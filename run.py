@@ -33,7 +33,29 @@ def main() -> int:
     ap.add_argument("--reload", action="store_true", help="developer auto-reload")
     ap.add_argument("--clear-access-code", action="store_true",
                     help="remove the remote access code and turn remote access off, then exit")
+    ap.add_argument("--clear-admin-password", action="store_true",
+                    help="remove the admin password (the next visit to Admin from the local network sets a new one), then exit")
     args = ap.parse_args()
+
+    if args.clear_admin_password:
+        import sqlite3
+        from app.config import DATA_DIR, HUB_DIR
+        cleared = []
+        for path in (HUB_DIR / "hub.db", DATA_DIR / "rdr.db"):   # a hub keeps it in hub.db, a site in rdr.db
+            if path.exists():
+                con = sqlite3.connect(path)
+                try:
+                    with con:
+                        n = con.execute("DELETE FROM settings WHERE key IN ('admin_password_hash', 'admin_logged_out')").rowcount
+                    if n:
+                        cleared.append(str(path))
+                except sqlite3.OperationalError:
+                    pass
+                finally:
+                    con.close()
+        print("Admin password removed. Open Admin from a computer on the local network to set a new one."
+              if cleared else "No admin password was set.")
+        return 0
 
     if args.clear_access_code:
         from app.auth import set_access_code
