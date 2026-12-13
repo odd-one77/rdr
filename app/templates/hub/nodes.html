@@ -1,7 +1,7 @@
 {% extends "admin/base_admin.html" %}
 {% block title %}Site nodes{% endblock %}
 {% block admin %}
-<div class="page-head"><div><h1>Site nodes</h1><div class="sub">An RDR on site that runs an event and keeps working when the internet drops.</div></div></div>
+<div class="page-head"><div><h1>Site nodes</h1><div class="sub">An RDR on site that runs an event and keeps working when the internet drops. Give each node its event here: it loads it by itself.</div></div></div>
 {% if new_key %}
 <div class="panel flag mb"><div class="panel-body">
   <p><b>Key for {{ key_for }}</b>. Copy it now: it is shown once. On the node, open Admin, Hub link, and paste it with this hub's address.</p>
@@ -17,10 +17,17 @@
   <div class="panel">
     <div class="panel-head"><h2>Nodes · {{ nodes | rejectattr('revoked') | list | length }}</h2></div>
     <div class="table-wrap"><table>
-      <thead><tr><th>Node</th><th>Running</th><th>Connection</th><th>Version</th><th></th></tr></thead>
+      <thead><tr><th>Node</th><th>Event</th><th>Connection</th><th>Version</th><th></th></tr></thead>
       <tbody>{% for n in nodes %}<tr>
         <td><b>{{ n.name }}</b>{% if n.revoked %} <span class="badge neutral">Removed</span>{% endif %}<div class="muted sm">Added {{ n.created_at[:10] }}{% if n.last_ip %} · <span class="mono">{{ n.last_ip }}</span>{% endif %}</div></td>
-        <td>{{ n.running or '' }}</td>
+        <td>{% if not n.revoked %}<form class="inline-form" method="post" action="/hub/nodes/{{ n.id }}/assign">
+            <select name="event_id" aria-label="Event for {{ n.name }}">
+              <option value="">No event</option>
+              {% for e in events %}{% set taken = nodes | selectattr('assigned_event_id', 'equalto', e.id) | rejectattr('id', 'equalto', n.id) | rejectattr('revoked') | first %}
+              <option value="{{ e.id }}" {{ 'selected' if n.assigned_event_id == e.id }} {{ 'disabled' if taken }}>{{ e.name }}{% if taken %} · {{ taken.name }}{% endif %}</option>{% endfor %}
+            </select> <button class="btn sm">Give</button></form>
+          {% if n.assigned_event_id and (n.running or '') != (n.assigned_name or '') %}<div class="amber sm">{{ 'Switching from ' ~ n.running if n.running else 'Loading' }} on its next sync</div>
+          {% elif not n.assigned_event_id and n.running %}<div class="amber sm">Handing back {{ n.running }} on its next sync</div>{% endif %}{% endif %}</td>
         <td>{% if not n.revoked %}<span class="conn {{ 'on' if n.online else 'off' }}">{{ 'Online' if n.online else 'Offline' }} · {{ n.seen_text }}</span>{% if n.state.pending %}<div class="amber sm">Waiting for a choice on site</div>{% endif %}{% endif %}</td>
         <td class="mono muted">{{ n.version }}</td>
         <td class="actions nowrap">{% if not n.revoked %}<form class="inline-form" method="post" action="/hub/nodes/{{ n.id }}/key"><button class="btn sm" data-confirm="Make a new key for {{ n.name }}? The old key stops working.">New key</button></form>

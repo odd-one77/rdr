@@ -150,13 +150,13 @@ def version_save(eid: int):
 
 @router.get("/nodes", response_class=HTMLResponse, dependencies=[Depends(require_hub_admin)])
 def nodes_page(request: Request):
-    return render(request, "hub/nodes.html", nodes=hub.nodes(), new_key="", key_for="", active="hub-nodes")
+    return render(request, "hub/nodes.html", nodes=hub.nodes(), events=hub.events(), new_key="", key_for="", active="hub-nodes")
 
 
 def _show_key(request: Request, key: str, name: str):
     # The key goes straight into the page, never into a URL: a redirect with ?key= would leave the
     # node's secret in browser history and proxy logs.
-    resp = render(request, "hub/nodes.html", nodes=hub.nodes(), new_key=key, key_for=name, active="hub-nodes")
+    resp = render(request, "hub/nodes.html", nodes=hub.nodes(), events=hub.events(), new_key=key, key_for=name, active="hub-nodes")
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -175,6 +175,16 @@ def node_key(request: Request, nid: int):
     key = hub.new_key(nid)
     name = next((n["name"] for n in hub.nodes() if n["id"] == nid), "")
     return _show_key(request, key, name)
+
+
+@router.post("/nodes/{nid}/assign", dependencies=[Depends(require_hub_admin)])
+def node_assign(nid: int, event_id: str = Form("")):
+    try:
+        name = hub.assign(nid, int(event_id) if event_id.isdigit() else None)
+    except ValueError as e:
+        return _redirect("/hub/nodes", err=str(e))
+    return _redirect("/hub/nodes", msg=f"Given {name}. The node switches to it within a minute, once it is online." if name
+                     else "No event for this node. It hands back what it runs within a minute, once it is online.")
 
 
 @router.post("/nodes/{nid}/revoke", dependencies=[Depends(require_hub_admin)])
@@ -240,11 +250,14 @@ def _event_or_404(eid: int) -> dict:
 
 @router.get("/api/hello")
 def api_hello(node: dict = Depends(_node)):
-    return {"hub": True, "version": __version__, "node": node["name"],
+    assigned = hub.assigned_event(node["id"])
+    others = {n["assigned_event_id"] for n in hub.nodes() if n["id"] != node["id"] and not n["revoked"]}
+    # a node given an event sees only that one; before the hub gives it one it may pick from the list
+    return {"hub": True, "version": __version__, "node": node["name"], "assigned": assigned,
             "events": [{"id": e["id"], "name": e["info"].get("name") or e["name"], "show_name": e["info"].get("show_name", ""),
                         "starts_on": e["info"].get("starts_on"), "sites": [s["name"] for s in e["info"]["sites"]],
                         "node": e["node_name"], "mine": e["node_id"] == node["id"], "devices": sum(e["info"]["counts"].values())}
-                       for e in hub.events()]}
+                       for e in hub.events() if (e["id"] == assigned if assigned is not None else e["id"] not in others)]}
 
 
 @router.post("/api/heartbeat")
@@ -256,7 +269,7 @@ async def api_heartbeat(request: Request, node: dict = Depends(_node)):
     origin = security.origin_from(request)
     hub.heartbeat(node, origin.client, status if isinstance(status, dict) else {})
     eid = status.get("event_id") if isinstance(status, dict) else None
-    out = {"ok": True}
+    out = {"ok": True, "assigned": hub.assigned_event(node["id"])}
     if isinstance(eid, int):
         e = hub.event(eid)
         if e is None:
@@ -283,12 +296,16 @@ def api_release(eid: int, node: dict = Depends(_node)):
     e = _event_or_404(eid)
     if e["node_id"] == node["id"]:
         hub.release(eid, by=node["name"])
+    if hub.assigned_event(node["id"]) == eid:   # handed back on the node: it is no longer this node's event
+        hub.assign(node["id"], None)
     return {"ok": True}
 
 
 @router.get("/api/events/{eid}/copy")
 def api_download(eid: int, node: dict = Depends(_node)):
     _event_or_404(eid)
+    if not hub.may_read(eid, node):
+        raise HTTPException(403, "The hub has not given this event to this node")
     rev, blob = hub.download(eid)
     return Response(blob, media_type="application/zip", headers={"X-RDR-Rev": str(rev)})
 

@@ -330,10 +330,46 @@ def _status() -> dict:
             "unsent": n != st.get("base_changes"), "pending": bool(st.get("pending")), "offline_since": st.get("offline_since")}
 
 
+def _follow_assignment(assigned: Optional[int], st: dict) -> Optional[dict]:
+    """The hub decides which event this node runs. When that differs from what runs here: send the final
+    copy of the old event and hand it back, then load the new one (a snapshot of this node's data is kept).
+    Returns the new state when something was done, None when nothing needed doing."""
+    current = settings()["event_id"]
+    if assigned == current or not (isinstance(assigned, int) or assigned is None):
+        return None
+    kind = (st.get("pending") or {}).get("kind")
+    if kind in ("reconnect", "released"):
+        # a choice is waiting on this node: never decide that for the admin
+        return _update(assigned=assigned, last_error="The hub gave this node another event. Make the choice below first.")
+    try:
+        if current is not None and kind != "gone":
+            hand_back()
+        elif current is not None:   # deleted on the hub: nothing to send back
+            cfg = load_config(); cfg.pop("hub_event_id", None); cfg.pop("hub_event_name", None); save_config(cfg)
+            _update(pending=None, released=False)
+            BASE_PATH.unlink(missing_ok=True)
+        if assigned is None:
+            return _update(assigned=None, last_error="", last_switch=f"{_now()} handed back")
+        r = take_event(assigned)
+        return _update(assigned=assigned, last_error="", last_switch=f"{_now()} {r.get('event') or ''}".strip())
+    except HubError as e:
+        return _update(assigned=assigned, last_error=f"Could not switch to the hub's event: {e}", last_try=_now())
+
+
 def sync_once(manual: bool = False) -> dict:
     """One round with the hub. Never raises: the outcome is written to the state."""
-    if not running():
+    if not linked():
         return state()
+    if not running():
+        # linked but no event yet: ask the hub whether it has given this node one
+        with _lock:
+            try:
+                hb = _json("POST", "/hub/api/heartbeat", _status())
+            except HubError as e:
+                return _update(last_error=str(e), last_try=_now())
+            _update(last_ok=time.time(), last_seen_hub=_now(), offline_since=None)
+            done = _follow_assignment(hb.get("assigned"), state())
+            return done if done is not None else _update(last_error="", assigned=hb.get("assigned"))
     with _lock:
         st = state()
         eid = settings()["event_id"]
@@ -345,6 +381,19 @@ def sync_once(manual: bool = False) -> dict:
                 return _update(last_error=str(e), last_try=_now())
             return _update(last_error=str(e), last_try=_now(), offline_since=st.get("offline_since") or _now())
         now_ok = {"last_ok": time.time(), "last_seen_hub": _now(), "last_error": "", "offline_since": None}
+        if "assigned" in hb and hb["assigned"] != eid and hb.get("mine") and not st.get("pending"):
+            hub_changed = int(hb.get("rev") or 0) != st.get("base_rev")
+            if not (hub_changed and was_offline):   # after an outage with hub edits, the admin chooses first (below)
+                try:
+                    if hub_changed:   # bring the hub's edits in, so the final copy carries both sides
+                        _merge_from_hub(eid, st)
+                        st = state()
+                except HubError as e:
+                    return _update(last_error=str(e), last_try=_now())
+                done = _follow_assignment(hb["assigned"], st)
+                if done is not None:
+                    poke()
+                    return done
         if hb.get("event") == "gone":
             return _update(**now_ok, released=True, pending={"kind": "gone", "since": _now()})
         if not hb.get("mine"):
@@ -486,7 +535,7 @@ def _loop() -> None:
 
 def start() -> None:
     global _thread
-    if running() and (_thread is None or not _thread.is_alive()):
+    if linked() and (_thread is None or not _thread.is_alive()):
         _stop.clear()
         _thread = threading.Thread(target=_loop, daemon=True, name="rdr-node")
         _thread.start()

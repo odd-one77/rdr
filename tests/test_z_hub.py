@@ -178,3 +178,58 @@ def test_node_api_needs_a_key(hub_server):
     assert anon.get("/hub/api/hello").status_code == 401
     assert anon.get("/hub/api/hello", headers={"Authorization": "Bearer rdrn_wrong"}).status_code == 401
     assert anon.get("/hub").status_code in (303, 401)
+
+
+def test_hub_gives_each_node_its_event(hub_server, client, keep_node_data):
+    """The hub assigns events; a node loads its own by itself, switches when given another, and can
+    read no other event."""
+    url, hc, data = hub_server
+    from app.services import node
+    from app.db import get_db
+    first = int(re.search(r"/hub/events/(\d+)", hc.post("/hub/events/new", data={"name": "Quay Concert"}).headers["location"]).group(1))
+    second = int(re.search(r"/hub/events/(\d+)", hc.post("/hub/events/new", data={"name": "Pier Parade"}).headers["location"]).group(1))
+    key_a = re.search(r"(rdrn_[A-Za-z0-9_-]+)", hc.post("/hub/nodes", data={"name": "Quay node"}).text).group(1)
+    key_b = re.search(r"(rdrn_[A-Za-z0-9_-]+)", hc.post("/hub/nodes", data={"name": "Spare node"}).text).group(1)
+    nodes_page = hc.get("/hub/nodes").text
+    nid_a = int(re.search(r'/hub/nodes/(\d+)/assign" *>\s*<select[^>]*aria-label="Event for Quay node"', nodes_page).group(1))
+    nid_b = int(re.search(r'/hub/nodes/(\d+)/assign" *>\s*<select[^>]*aria-label="Event for Spare node"', nodes_page).group(1))
+
+    assert "msg=" in hc.post(f"/hub/nodes/{nid_a}/assign", data={"event_id": first}).headers["location"]
+    # one event, one node
+    assert "err=" in hc.post(f"/hub/nodes/{nid_b}/assign", data={"event_id": first}).headers["location"]
+
+    # the other node can neither see nor read nor take an event given to someone else
+    other = httpx.Client(base_url=url, headers={"Authorization": f"Bearer {key_b}"})
+    assert all(e["id"] != first for e in other.get("/hub/api/hello").json()["events"])
+    assert other.get(f"/hub/api/events/{first}/copy").status_code == 403
+    assert other.post(f"/hub/api/events/{first}/take").status_code == 409
+
+    # the node links and loads its event with no choice made on site
+    _admin(client)
+    client.post("/admin/hub/link", data={"url": url, "key": key_a})
+    node.stop()
+    st = node.sync_once()
+    assert not st.get("last_error"), st
+    assert node.settings()["event_id"] == first
+    with get_db() as db:
+        assert db.execute("SELECT name FROM event").fetchone()[0] == "Quay Concert"
+        db.execute("INSERT INTO people (name, created_at, updated_at) VALUES ('Tamsin Quay', '2027-07-01 09:00:00', '2027-07-01 09:00:00')")
+
+    # given another event: the final copy of the first goes to the hub, then the second loads
+    hc.post(f"/hub/nodes/{nid_a}/assign", data={"event_id": second})
+    st = node.sync_once()
+    assert not st.get("last_error"), st
+    assert node.settings()["event_id"] == second
+    hc.get(f"/hub/events/{first}/open")
+    assert "Tamsin Quay" in hc.get("/admin/people?q=Tamsin").text   # nothing lost
+    assert "Quay node" not in re.search(r"Quay Concert.*?</tr>", hc.get("/hub").text, re.S).group(0)   # released
+    with get_db() as db:
+        assert db.execute("SELECT name FROM event").fetchone()[0] == "Pier Parade"
+
+    # no event: the node hands back and stays put
+    hc.post(f"/hub/nodes/{nid_a}/assign", data={"event_id": ""})
+    st = node.sync_once()
+    assert not st.get("last_error") and node.settings()["event_id"] is None, st
+    assert node.sync_once().get("last_error") in (None, "")
+    assert node.settings()["event_id"] is None
+    client.post("/admin/hub/forget")

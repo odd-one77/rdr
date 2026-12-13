@@ -45,6 +45,7 @@
         <div><span class="muted">Last in touch</span> {{ st.last_seen_hub or 'not yet' }}</div>
         {% if st.offline_since %}<div class="amber">No connection since {{ st.offline_since }}. Everything keeps working here.</div>{% endif %}
         <div><span class="muted">Last sent</span> {{ st.last_push or 'nothing yet' }}</div>
+        <div><span class="muted">Event chosen by</span> the hub, under Site nodes{% if st.last_switch %} · loaded {{ st.last_switch }}{% endif %}</div>
         {% if st.last_merge %}<div><span class="muted">Last merge</span> {{ st.last_merge }}</div>{% endif %}
         {% if st.last_error and not hub_err %}<div class="amber">{{ st.last_error }}</div>{% endif %}
       </div>
@@ -58,9 +59,12 @@
   </div>
   {% elif hub_info %}
   <div class="panel">
-    <div class="panel-head"><h2>Events on the hub</h2><span class="muted sm">as {{ hub_info.node }}</span></div>
+    <div class="panel-head"><h2>{{ 'Event from the hub' if hub_info.assigned else 'Events on the hub' }}</h2><span class="muted sm">as {{ hub_info.node }}</span></div>
     <form method="post" action="/admin/hub/take">
       <div class="panel-body stack">
+        {% if hub_info.assigned %}<p>The hub has given this node the event below. It loads by itself within a minute (this node's current data is kept as a snapshot under Backup), or load it now.</p>
+        {% else %}<p class="help">The hub has not given this node an event yet. Give it one on the hub under Site nodes and it loads by itself, or pick one here.</p>{% endif %}
+        {% if st.last_error and not hub_err %}<p class="amber">{{ st.last_error }}</p>{% endif %}
         {% for e in hub_info.events %}
         <label class="check"><input type="radio" name="event_id" value="{{ e.id }}" {{ 'disabled' if e.node and not e.mine }} required> <span><b>{{ e.name }}</b>{% if e.show_name %} · {{ e.show_name }}{% endif %}<span class="muted sm"> · {{ e.sites | join(', ') }} · {{ e.devices }} devices{% if e.node and not e.mine %} · running on {{ e.node }}{% elif e.mine %} · already on this node{% endif %}</span></span></label>
         {% else %}<p class="muted">The hub has no events yet.</p>{% endfor %}

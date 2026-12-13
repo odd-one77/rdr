@@ -1260,6 +1260,7 @@ def hub_link_save(url: str = Form(""), key: str = Form("")):
         node.configure(url, key or None)
     except ValueError as e:
         return _redirect("/admin/hub", err=str(e))
+    node.poke()   # asks the hub straight away whether it has given this node an event
     return _redirect("/admin/hub?check=1")
 
 

@@ -83,6 +83,11 @@ def setup() -> None:
     try:
         with con:
             con.executescript(HUB_SCHEMA)
+            cols = {r[1] for r in con.execute("PRAGMA table_info(hub_nodes)")}
+            if "assigned_event_id" not in cols:   # the event the hub gives this node (added in 0.9.24)
+                con.execute("ALTER TABLE hub_nodes ADD COLUMN assigned_event_id INTEGER")
+                # a node already running an event keeps it, now as its assignment
+                con.execute("UPDATE hub_nodes SET assigned_event_id = (SELECT MIN(e.id) FROM hub_events e WHERE e.node_id = hub_nodes.id)")
             con.execute("UPDATE event SET name = 'RDR Hub' WHERE id = 1 AND name = 'New Event'")
     finally:
         con.close()
@@ -272,6 +277,8 @@ def set_archived(eid: int, archived: bool) -> None:
             if archived and row and row["node_id"]:
                 raise ValueError("A node is running this event. Release it first.")
             con.execute("UPDATE hub_events SET archived = ?, updated_at = ? WHERE id = ?", (1 if archived else 0, now_iso(), eid))
+            if archived:   # an archived event is no node's event any more
+                con.execute("UPDATE hub_nodes SET assigned_event_id = NULL WHERE assigned_event_id = ?", (eid,))
             log(con, "archived" if archived else "unarchived", "", eid)
     finally:
         con.close()
@@ -412,7 +419,7 @@ def revoke_node(node_id: int) -> None:
     con = hub_db()
     try:
         with con:
-            con.execute("UPDATE hub_nodes SET revoked = 1 WHERE id = ?", (node_id,))
+            con.execute("UPDATE hub_nodes SET revoked = 1, assigned_event_id = NULL WHERE id = ?", (node_id,))
             con.execute("UPDATE hub_events SET node_id = NULL, taken_at = NULL WHERE node_id = ?", (node_id,))
             log(con, "node revoked", "", None, node_id)
     finally:
@@ -433,7 +440,8 @@ def node_for_token(token: str) -> Optional[dict]:
 def nodes() -> list[dict]:
     con = hub_db()
     try:
-        rows = con.execute("SELECT n.*, (SELECT GROUP_CONCAT(e.name, ', ') FROM hub_events e WHERE e.node_id = n.id) AS running "
+        rows = con.execute("SELECT n.*, (SELECT GROUP_CONCAT(e.name, ', ') FROM hub_events e WHERE e.node_id = n.id) AS running, "
+                           "(SELECT e.name FROM hub_events e WHERE e.id = n.assigned_event_id) AS assigned_name "
                            "FROM hub_nodes n ORDER BY n.revoked, n.name").fetchall()
     finally:
         con.close()
@@ -473,10 +481,62 @@ def take(eid: int, node: dict) -> None:
             if row["node_id"] and row["node_id"] != node["id"]:
                 other = con.execute("SELECT name FROM hub_nodes WHERE id = ?", (row["node_id"],)).fetchone()
                 raise PermissionError(f"{other['name'] if other else 'Another node'} is running this event. Release it on the hub first.")
+            mine = con.execute("SELECT assigned_event_id FROM hub_nodes WHERE id = ?", (node["id"],)).fetchone()
+            assigned = mine["assigned_event_id"] if mine else None
+            if assigned is not None and assigned != eid:
+                raise PermissionError("The hub has given this node a different event. Change it on the hub under Site nodes.")
+            other = con.execute("SELECT name FROM hub_nodes WHERE assigned_event_id = ? AND id != ? AND revoked = 0", (eid, node["id"])).fetchone()
+            if other:
+                raise PermissionError(f"The hub has given this event to {other['name']}.")
             con.execute("UPDATE hub_events SET node_id = ?, taken_at = ?, updated_at = ? WHERE id = ?", (node["id"], now_iso(), now_iso(), eid))
+            if assigned is None:   # picked on the node itself: from now on it is this node's assignment
+                con.execute("UPDATE hub_nodes SET assigned_event_id = ? WHERE id = ?", (eid, node["id"]))
             log(con, "taken", node["name"], eid, node["id"])
     finally:
         con.close()
+
+
+def assign(node_id: int, eid: Optional[int]) -> str:
+    """Give a node its event (None: no event). The node picks it up within a sync or two: it sends its
+    final copy of the event it had, hands that back, and loads the new one (keeping a snapshot)."""
+    con = hub_db()
+    try:
+        with con:
+            n = con.execute("SELECT * FROM hub_nodes WHERE id = ? AND revoked = 0", (node_id,)).fetchone()
+            if n is None:
+                raise ValueError("No such node")
+            if eid is not None:
+                e = con.execute("SELECT * FROM hub_events WHERE id = ?", (eid,)).fetchone()
+                if e is None or e["archived"]:
+                    raise ValueError("That event is not available")
+                other = con.execute("SELECT name FROM hub_nodes WHERE assigned_event_id = ? AND id != ? AND revoked = 0", (eid, node_id)).fetchone()
+                if other:
+                    raise ValueError(f"{e['name']} is already given to {other['name']}. Change that node first.")
+                if e["node_id"] and e["node_id"] != node_id:
+                    holder = con.execute("SELECT name FROM hub_nodes WHERE id = ?", (e["node_id"],)).fetchone()
+                    raise ValueError(f"{holder['name'] if holder else 'Another node'} is still running {e['name']}. "
+                                     "It hands it back when given another event, or release it on the event's page.")
+            con.execute("UPDATE hub_nodes SET assigned_event_id = ? WHERE id = ?", (eid, node_id))
+            name = con.execute("SELECT name FROM hub_events WHERE id = ?", (eid,)).fetchone()["name"] if eid else ""
+            log(con, "assigned" if eid else "unassigned", f"{n['name']}" + (f": {name}" if name else ""), eid, node_id)
+            return name
+    finally:
+        con.close()
+
+
+def assigned_event(node_id: int) -> Optional[int]:
+    con = hub_db()
+    try:
+        r = con.execute("SELECT assigned_event_id FROM hub_nodes WHERE id = ?", (node_id,)).fetchone()
+        return r["assigned_event_id"] if r else None
+    finally:
+        con.close()
+
+
+def may_read(eid: int, node: dict) -> bool:
+    """A node may download only the event it is given, or the one it is running."""
+    e = event(eid)
+    return e is not None and (assigned_event(node["id"]) == eid or e["node_id"] == node["id"])
 
 
 def download(eid: int) -> tuple[int, bytes]:
