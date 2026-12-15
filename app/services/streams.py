@@ -17,10 +17,11 @@ from pathlib import Path
 from ..config import DATA_DIR, ROOT_DIR
 
 STREAM_DIR = DATA_DIR / "streams"
+PREVIEW_DIR = DATA_DIR / "streams-hub"   # a node's small copy for the hub's grid; not served by /streams
 IDLE_STOP_SECONDS = 45
 
 _lock = threading.Lock()
-_procs: dict[int, dict] = {}   # site_id -> {proc, url, started, last_ping, transcode, log}
+_procs: dict = {}   # site_id, or "hub-<site_id>" for the hub preview -> {proc, url, started, last_ping, transcode, log}
 
 
 RELAY_KINDS = ("rtsp", "dshow", "decklink")   # kinds that go through ffmpeg -> HLS
@@ -93,8 +94,12 @@ def ffmpeg_path() -> str | None:
     return shutil.which("ffmpeg")
 
 
-def _site_dir(site_id: int) -> Path:
-    d = STREAM_DIR / str(site_id)
+def _key(site_id: int, preview: bool = False):
+    return f"hub-{int(site_id)}" if preview else int(site_id)
+
+
+def _site_dir(site_id) -> Path:
+    d = PREVIEW_DIR / site_id[4:] if isinstance(site_id, str) else STREAM_DIR / str(int(site_id))
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -152,10 +157,17 @@ def list_capture_devices() -> str:
     return "\n\n".join(out)
 
 
-def _command(ffmpeg: str, url: str, out: Path, transcode: bool) -> list[str]:
+def _command(ffmpeg: str, url: str, out: Path, transcode: bool, preview: bool = False) -> list[str]:
     inp, must = _input_args(url)
     transcode = transcode or must
     cmd = [ffmpeg, "-hide_banner", "-loglevel", "warning", "-nostdin"] + inp + ["-an"]
+    if preview:
+        # small enough to send to the hub over a site's internet link: 360p, 15 fps, about 0.5 Mbit/s
+        cmd += ["-vf", "scale=-2:360,fps=15", "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-g", "30",
+                "-b:v", "450k", "-maxrate", "600k", "-bufsize", "600k", "-pix_fmt", "yuv420p",
+                "-f", "hls", "-hls_time", "2", "-hls_list_size", "4", "-hls_flags", "delete_segments+omit_endlist",
+                "-hls_segment_type", "mpegts", "-hls_segment_filename", str(out / "seg%05d.ts"), str(out / "index.m3u8")]
+        return cmd
     if transcode:
         cmd += ["-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-g", "30", "-b:v", "2500k", "-maxrate", "3000k", "-bufsize", "1500k", "-pix_fmt", "yuv420p"]
     else:
@@ -165,8 +177,11 @@ def _command(ffmpeg: str, url: str, out: Path, transcode: bool) -> list[str]:
     return cmd
 
 
-def ensure_running(site_id: int, url: str, transcode: bool = False) -> dict:
-    """Called by the mirror every few seconds. Starts ffmpeg if needed, records the ping."""
+def ensure_running(site_id: int, url: str, transcode: bool = False, preview: bool = False) -> dict:
+    """Called by the mirror every few seconds (and by a site node while the hub's grid shows this site,
+    with preview=True). Starts ffmpeg if needed, records the ping."""
+    site_id = _key(site_id, preview)
+    transcode = transcode or preview
     with _lock:
         entry = _procs.get(site_id)
         now = time.time()
@@ -184,16 +199,16 @@ def ensure_running(site_id: int, url: str, transcode: bool = False) -> dict:
         _log_path(site_id).write_text("", encoding="utf-8")
         # append mode, so the reaper can empty the file under a running ffmpeg without leaving a hole
         log = open(_log_path(site_id), "a", encoding="utf-8")
-        proc = subprocess.Popen(_command(ffmpeg, url, out, transcode), stdout=log, stderr=subprocess.STDOUT,
+        proc = subprocess.Popen(_command(ffmpeg, url, out, transcode, preview), stdout=log, stderr=subprocess.STDOUT,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         entry = {"proc": proc, "url": url, "started": now, "last_ping": now, "transcode": transcode, "log": log}
         _procs[site_id] = entry
         return _public(site_id, entry)
 
 
-def _public(site_id: int, entry: dict) -> dict:
+def _public(site_id, entry: dict) -> dict:
     alive = entry["proc"].poll() is None
-    playlist = STREAM_DIR / str(site_id) / "index.m3u8"
+    playlist = _site_dir(site_id) / "index.m3u8"
     info = {"running": alive, "ready": alive and playlist.exists(), "playlist": f"/streams/{site_id}/index.m3u8",
             "uptime": int(time.time() - entry["started"]), "transcode": entry["transcode"]}
     if not alive:
@@ -201,9 +216,9 @@ def _public(site_id: int, entry: dict) -> dict:
     return info
 
 
-def _log_path(site_id: int) -> Path:
+def _log_path(site_id) -> Path:
     # next to the data, not in the folder /streams serves
-    return DATA_DIR / f"ffmpeg-{int(site_id)}.log"
+    return DATA_DIR / (f"ffmpeg-{site_id}.log" if isinstance(site_id, str) else f"ffmpeg-{int(site_id)}.log")
 
 
 def _tail_log(site_id: int, lines: int = 3) -> str:

@@ -184,13 +184,16 @@ def _event_info(eid: int) -> dict:
     con = open_db(path)
     try:
         ev = dict(con.execute("SELECT name, show_name, starts_on, ends_on FROM event WHERE id = 1").fetchone() or {})
-        sites = [dict(r) for r in con.execute("SELECT id, name, stock_mode FROM sites WHERE active = 1 ORDER BY sort_order, name")]
+        sites = [dict(r) for r in con.execute("SELECT id, name, stock_mode, rtsp_url FROM sites WHERE active = 1 ORDER BY sort_order, name")]
         counts = {r["status"]: r["n"] for r in con.execute("SELECT status, COUNT(*) AS n FROM devices GROUP BY status")}
         for s in sites:
             s["counts"] = {r["status"]: r["n"] for r in con.execute(
                 "SELECT d.status, COUNT(*) AS n FROM devices d WHERE d.site_id = ? GROUP BY d.status", (s["id"],))}
             last = con.execute("SELECT MAX(ts) FROM transactions WHERE site_id = ?", (s["id"],)).fetchone()[0]
             s["last_scan"] = last or ""
+            # what the site's own desk and mirror count: its own stock plus the shared stock
+            s["desk"] = {r["status"]: r["n"] for r in con.execute(
+                "SELECT status, COUNT(*) AS n FROM devices WHERE site_id = ? OR site_id IS NULL GROUP BY status", (s["id"],))}
         people = con.execute("SELECT COUNT(*) FROM people").fetchone()[0]
         last = con.execute("SELECT MAX(ts) FROM transactions").fetchone()[0] or ""
         return {**ev, "sites": sites, "counts": counts, "people": people, "last_scan": last}
@@ -301,6 +304,8 @@ def delete_event(eid: int) -> None:
         trash = HUB_DIR / "deleted"
         trash.mkdir(parents=True, exist_ok=True)
         src.rename(trash / f"event-{eid}-{datetime.now():%Y%m%d-%H%M%S}")
+    from . import pgm
+    pgm.drop(eid)
 
 
 def release(eid: int, by: str = "hub") -> None:
@@ -312,6 +317,8 @@ def release(eid: int, by: str = "hub") -> None:
             log(con, "released", f"by the {by}", eid, row["node_id"] if row else None)
     finally:
         con.close()
+    from . import pgm
+    pgm.drop(eid)
 
 
 def leased_node(eid: int) -> Optional[dict]:
@@ -529,6 +536,16 @@ def assigned_event(node_id: int) -> Optional[int]:
     try:
         r = con.execute("SELECT assigned_event_id FROM hub_nodes WHERE id = ?", (node_id,)).fetchone()
         return r["assigned_event_id"] if r else None
+    finally:
+        con.close()
+
+
+def running_event(node_id: int) -> Optional[int]:
+    """The event this node holds now, without opening any event's database (asked every few seconds)."""
+    con = hub_db()
+    try:
+        r = con.execute("SELECT id FROM hub_events WHERE node_id = ? AND archived = 0 ORDER BY id LIMIT 1", (node_id,)).fetchone()
+        return int(r["id"]) if r else None
     finally:
         con.close()
 

@@ -12,6 +12,7 @@
     {% if hub_mode %}
     <div class="group">Hub</div>
     <a href="/hub" class="{{ 'on' if active == 'hub' }}">Overview</a>
+    <a href="/hub/grid" class="{{ 'on' if active == 'hub-grid' }}">Grid</a>
     <a href="/hub/events/new" class="{{ 'on' if active == 'hub-events' }}">New event</a>
     <a href="/hub/nodes" class="{{ 'on' if active == 'hub-nodes' }}">Site nodes</a>
     <a href="/hub/reports" class="{{ 'on' if active == 'hub-reports' }}">All events</a>

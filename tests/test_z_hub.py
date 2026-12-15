@@ -233,3 +233,70 @@ def test_hub_gives_each_node_its_event(hub_server, client, keep_node_data):
     assert node.sync_once().get("last_error") in (None, "")
     assert node.settings()["event_id"] is None
     client.post("/admin/hub/forget")
+
+
+def test_hub_grid_shows_each_site_and_its_pgm(hub_server, client, keep_node_data, monkeypatch):
+    """The grid lists every site with its counts; a node sends its camera feed only while the grid is open,
+    only for its own event, and the camera's address never reaches the page."""
+    import sqlite3
+    url, hc, data = hub_server
+    from app.services import node, pgm, streams
+    eid = int(re.search(r"/hub/events/(\d+)", hc.post("/hub/events/new", data={"name": "Lantern Walk"}).headers["location"]).group(1))
+    hc.get(f"/hub/events/{eid}/open")
+    hc.post("/admin/sites", data={"name": "East pier", "stock_mode": "shared", "rtsp_url": "rtsp://viewer:cam-secret-9@cam.invalid/live"})
+    con = sqlite3.connect(data / "hub" / "events" / str(eid) / "rdr.db")
+    sid = con.execute("SELECT id FROM sites WHERE name = 'East pier'").fetchone()[0]
+    con.close()
+    key = re.search(r"(rdrn_[A-Za-z0-9_-]+)", hc.post("/hub/nodes", data={"name": "Pier node"}).text).group(1)
+    nid = int(re.search(r'/hub/nodes/(\d+)/assign" *>\s*<select[^>]*aria-label="Event for Pier node"', hc.get("/hub/nodes").text).group(1))
+    hc.post(f"/hub/nodes/{nid}/assign", data={"event_id": eid})
+    _admin(client)
+    client.post("/admin/hub/link", data={"url": url, "key": key})
+    node.stop()
+    assert not node.sync_once().get("last_error")
+    assert node.settings()["event_id"] == eid
+
+    # stand-in for ffmpeg: a playlist and two segments in the preview folder
+    def fake_preview(site_id, feed_url, transcode=False, preview=False):
+        assert preview and "cam.invalid" in feed_url
+        d = streams._site_dir(streams._key(site_id, True))
+        for n in ("seg00001.ts", "seg00002.ts"):
+            (d / n).write_bytes(b"\x47" * 188 * 10)
+        (d / "index.m3u8").write_text("#EXTM3U\n#EXTINF:2.0,\nseg00001.ts\n#EXTINF:2.0,\nseg00002.ts\n")
+        return {"running": True}
+    monkeypatch.setattr(streams, "ensure_running", fake_preview)
+
+    # nobody watching: nothing is sent
+    pgm._watched.clear()
+    assert pgm.send_once(eid, {}) == []
+
+    page = hc.get("/hub/grid")
+    assert page.status_code == 200 and "East pier" in page.text and "Lantern Walk" in page.text
+    assert "cam-secret-9" not in page.text and "cam.invalid" not in page.text
+    sent: dict = {}
+    assert sid in pgm.send_once(eid, sent)
+    assert sent[sid] == {"seg00001.ts", "seg00002.ts"}
+    tile = hc.get("/hub/grid/status").json()["tiles"][f"{eid}-{sid}"]
+    assert tile["live"] and tile["node"] == "Pier node"
+    r = hc.get(f"/hub/pgm/{eid}/{sid}/index.m3u8")
+    assert r.status_code == 200 and "seg00002.ts" in r.text
+    assert hc.get(f"/hub/pgm/{eid}/{sid}/seg00001.ts").status_code == 200
+    # the feed needs the admin login
+    assert httpx.get(f"{url}/hub/pgm/{eid}/{sid}/index.m3u8").status_code != 200
+
+    # only the node running the event may send, and only segment and playlist names
+    me = httpx.Client(base_url=url, headers={"Authorization": f"Bearer {key}"})
+    assert me.put(f"/hub/api/pgm/{eid}/{sid}/evil.sh", content=b"x").status_code == 400
+    key_b = re.search(r"(rdrn_[A-Za-z0-9_-]+)", hc.post("/hub/nodes", data={"name": "Stray node"}).text).group(1)
+    stray = httpx.Client(base_url=url, headers={"Authorization": f"Bearer {key_b}"})
+    assert stray.put(f"/hub/api/pgm/{eid}/{sid}/seg00009.ts", content=b"x").status_code == 403
+    assert stray.get("/hub/api/pgm").json() == {"event_id": None, "send": False}
+
+    # a newer playlist drops the segments it no longer lists
+    d = streams._site_dir(streams._key(sid, True))
+    (d / "seg00003.ts").write_bytes(b"\x47" * 188)
+    (d / "index.m3u8").write_text("#EXTM3U\n#EXTINF:2.0,\nseg00002.ts\n#EXTINF:2.0,\nseg00003.ts\n")
+    monkeypatch.setattr(streams, "ensure_running", lambda *a, **k: {"running": True})
+    pgm.send_once(eid, sent)
+    assert hc.get(f"/hub/pgm/{eid}/{sid}/seg00001.ts").status_code == 404
+    assert hc.get(f"/hub/pgm/{eid}/{sid}/seg00003.ts").status_code == 200

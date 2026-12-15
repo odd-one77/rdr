@@ -1,0 +1,139 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Grid{% endblock %}
+{% block admin %}
+<script src="/static/vendor/hls.min.js?v={{ version }}"></script>
+<style>
+  .pgm-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(var(--tile, 340px), 1fr)); }
+  .pgm-grid[data-size="s"] { --tile: 250px; }
+  .pgm-grid[data-size="l"] { --tile: 520px; }
+  .tile { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+  .tile .screen { position: relative; aspect-ratio: 16 / 9; background: #000; cursor: zoom-in; }
+  .tile .screen video, .tile .screen iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: contain; background: #000; }
+  .tile .screen .tag { position: absolute; top: 8px; left: 8px; z-index: 2; background: var(--red); color: #fff; font-size: 10px; font-weight: 700; letter-spacing: .06em; padding: 2px 6px; border-radius: 3px; }
+  .tile .screen .msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px; color: var(--muted); font-size: 13px; z-index: 1; }
+  .tile .screen.playing .msg { display: none; }
+  .tile .body { padding: 10px 12px 12px; display: grid; gap: 8px; }
+  .tile .title { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-width: 0; }
+  .tile .title b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tile .title a { font-size: 12px; white-space: nowrap; }
+  .tile .where { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; min-width: 0; }
+  .tile .nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .tile .nums div { background: var(--panel-2); border-radius: var(--radius); padding: 6px 8px; }
+  .tile .nums span { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .tile .nums strong { font-family: var(--mono); font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tile .scan { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .seg button { background: transparent; border: 0; color: var(--muted); padding: 6px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+  .seg button.on { background: var(--panel-3); color: var(--text); }
+</style>
+
+<div class="page-head"><div><h1>Grid</h1><div class="sub">Every site's PGM and its devices out and in, at a glance. Click a picture for full screen.</div></div>
+  <div class="row"><div class="seg" id="sizes" role="group" aria-label="Tile size"><button data-size="s">Small</button><button data-size="m">Medium</button><button data-size="l">Large</button></div></div></div>
+
+{% if tiles %}
+<div class="pgm-grid" id="grid" data-size="m">
+  {% for t in tiles %}{% set c = t.counts %}
+  <div class="tile" data-key="{{ t.key }}">
+    <div class="screen" data-feed="{{ t.feed | tojson | forceescape }}"><span class="tag">PGM</span><div class="msg">{{ 'No PGM feed set for this site' if t.feed.kind == 'unknown' else 'Connecting' }}</div></div>
+    <div class="body">
+      <div class="title"><b title="{{ t.site }}">{{ t.site }}</b><a href="/hub/events/{{ t.event_id }}">{{ t.event }}</a></div>
+      <div class="where" data-conn></div>
+      <div class="nums">
+        <div><span>Out</span><strong class="red" data-out>{{ c.out or 0 }}</strong></div>
+        <div><span>In</span><strong class="green" data-in>{{ c['in'] or 0 }}</strong></div>
+        <div><span>Damaged / lost</span><strong class="amber" data-bad>{{ (c.damaged or 0) + (c.lost or 0) }}</strong></div>
+      </div>
+      <div class="scan" data-scan>{{ ('Last scan ' ~ t.last_scan[5:16]) if t.last_scan else 'No scans yet' }}</div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+<p class="help" style="margin-top: 12px">Counts are what each site's desk sees: its own stock plus any shared stock. Camera and capture card feeds come from the site node as a small copy, sent only while this page is open (about 0.5 Mbit/s per site).</p>
+{% else %}
+<div class="panel"><div class="empty">No events with sites yet. <a href="/hub/events/new">Create an event</a>.</div></div>
+{% endif %}
+
+<script nonce="{{ request.state.csp_nonce }}">
+(() => {
+  const grid = document.getElementById('grid'); if (!grid) return;
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const set = (el, html) => { if (el && el.innerHTML !== html) el.innerHTML = html; };
+
+  // tile size, remembered in this browser only
+  const sizes = document.getElementById('sizes');
+  const pick = s => { grid.dataset.size = s; sizes.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.size === s)); try { localStorage.setItem('rdr.grid.size', s); } catch (e) {} };
+  let saved = 'm'; try { saved = localStorage.getItem('rdr.grid.size') || 'm'; } catch (e) {}
+  pick(['s', 'm', 'l'].includes(saved) ? saved : 'm');
+  sizes.addEventListener('click', e => { const b = e.target.closest('button'); if (b) pick(b.dataset.size); });
+
+  // one player per tile
+  const players = {};
+  for (const tile of grid.querySelectorAll('.tile')) {
+    const screen = tile.querySelector('.screen'), feed = JSON.parse(screen.dataset.feed);
+    const p = players[tile.dataset.key] = { tile, screen, feed, msg: screen.querySelector('.msg'), hls: null, video: null, on: false };
+    screen.addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else if (screen.requestFullscreen) screen.requestFullscreen().catch(() => {}); });
+    if (feed.kind === 'youtube' && feed.embed) {
+      screen.insertAdjacentHTML('beforeend', `<iframe src="${esc(feed.embed)}" allow="autoplay; encrypted-media" allowfullscreen></iframe>`);
+      screen.classList.add('playing');
+    } else if ((feed.kind === 'file' || feed.kind === 'hls') && feed.url) {
+      start(p, feed.url, feed.kind === 'file');
+    }
+  }
+
+  function video(p) {
+    if (!p.video) { p.video = document.createElement('video'); Object.assign(p.video, { muted: true, autoplay: true, playsInline: true }); p.screen.appendChild(p.video);
+      p.video.addEventListener('playing', () => p.screen.classList.add('playing')); }
+    return p.video;
+  }
+  function start(p, src, plain) {
+    if (p.on) return; p.on = true;
+    const v = video(p);
+    if (plain) { v.loop = true; v.src = src; v.play().catch(() => {}); return; }
+    if (window.Hls && Hls.isSupported()) {
+      p.hls = new Hls({ lowLatencyMode: true, liveSyncDurationCount: 2, maxBufferLength: 6, backBufferLength: 0 });
+      p.hls.loadSource(src); p.hls.attachMedia(v);
+      p.hls.on(Hls.Events.ERROR, (e, d) => { if (d.fatal) { stop(p, 'Feed interrupted. Reconnecting.'); } });
+    } else if (v.canPlayType('application/vnd.apple.mpegurl')) { v.src = src; v.play().catch(() => {}); }
+  }
+  function stop(p, text) {
+    if (p.hls) { try { p.hls.destroy(); } catch (e) {} p.hls = null; }
+    if (p.video) { p.video.remove(); p.video = null; }
+    p.on = false; p.screen.classList.remove('playing'); p.msg.textContent = text;
+  }
+
+  function conn(t) {
+    if (!t.node) return '<span class="muted">Not on a site node</span>';
+    if (t.pending) return `<span class="conn wait">${esc(t.node)} · waiting for a choice on site</span>`;
+    return `<span class="conn ${t.online ? 'on' : 'off'}">${esc(t.node)} · ${t.online ? 'online' : 'offline'} · ${esc(t.seen)}</span>`;
+  }
+  function relayText(t) {
+    if (!t.node) return 'The PGM comes from the site node. This event is not running on one.';
+    if (!t.online) return `${t.node} is offline`;
+    return `Waiting for ${t.node} to send the PGM`;
+  }
+
+  function apply(d) {
+    for (const [key, t] of Object.entries(d.tiles)) {
+      const p = players[key]; if (!p) continue;
+      const el = p.tile;
+      set(el.querySelector('[data-conn]'), conn(t));
+      set(el.querySelector('[data-out]'), String(t.counts.out || 0));
+      set(el.querySelector('[data-in]'), String(t.counts['in'] || 0));
+      set(el.querySelector('[data-bad]'), String((t.counts.damaged || 0) + (t.counts.lost || 0)));
+      set(el.querySelector('[data-scan]'), t.last_scan ? 'Last scan ' + esc(t.last_scan.slice(5, 16)) : 'No scans yet');
+      if (p.feed.relay) {
+        if (t.live) start(p, p.feed.playlist + '?t=' + Date.now(), false);
+        else if (p.on) stop(p, relayText(t));
+        else p.msg.textContent = relayText(t);
+      }
+    }
+  }
+
+  async function tick() {
+    if (document.hidden) return;
+    try { const r = await fetch('/hub/grid/status', { cache: 'no-store' }); if (r.ok) apply(await r.json()); } catch (e) { /* hub busy: next time */ }
+  }
+  tick(); setInterval(tick, 5000);
+})();
+</script>
+{% endblock %}

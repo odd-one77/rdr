@@ -539,11 +539,16 @@ def start() -> None:
         _stop.clear()
         _thread = threading.Thread(target=_loop, daemon=True, name="rdr-node")
         _thread.start()
+    if linked():
+        from . import pgm
+        pgm.start()   # sends the hub small copies of this site's PGM feeds while its grid shows them
 
 
 def stop() -> None:
     _stop.set()
     _wake.set()
+    from . import pgm
+    pgm.stop()
 
 
 def poke() -> None:

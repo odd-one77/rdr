@@ -18,7 +18,7 @@ from ..auth import TECH_COOKIE, is_admin, set_cookie
 from ..config import is_hub
 from ..hubmode import EVENT_COOKIE
 from ..main import render
-from ..services import hub, safecsv
+from ..services import hub, pgm, safecsv, streams
 from .admin import _redirect
 
 router = APIRouter(prefix="/hub")
@@ -62,6 +62,46 @@ def status_json():
                                  "pending": (e["node_state"] or {}).get("pending"), "rev": e["rev"],
                                  "counts": e["info"]["counts"], "last_scan": e["info"].get("last_scan", "")} for e in hub.events()},
             "nodes": {n["id"]: {"online": n["online"], "seen": n["seen_text"]} for n in hub.nodes()}}
+
+
+def _tiles() -> list[dict]:
+    """One tile per site of every event: its desk counts, the node running it and how to show its PGM."""
+    tiles = []
+    for e in hub.events():
+        for s in e["info"]["sites"]:
+            feed = streams.browser_feed(s.get("rtsp_url") or "")
+            if feed["relay"]:
+                feed.update(playlist=f"/hub/pgm/{e['id']}/{s['id']}/index.m3u8", live=pgm.live(e["id"], s["id"]))
+            tiles.append({"key": f"{e['id']}-{s['id']}", "event_id": e["id"], "site_id": s["id"], "site": s["name"],
+                          "event": e["info"].get("name") or e["name"], "node": e["node_name"], "node_id": e["node_id"],
+                          "online": e["node_online"], "seen": e["node_seen_text"], "pending": bool((e["node_state"] or {}).get("pending")),
+                          "counts": s.get("desk") or {}, "last_scan": s.get("last_scan") or "", "feed": feed})
+    return tiles
+
+
+@router.get("/grid", response_class=HTMLResponse, dependencies=[Depends(require_hub_admin)])
+def grid(request: Request):
+    tiles = _tiles()
+    pgm.watch({t["event_id"] for t in tiles if t["feed"]["relay"] and t["node_id"]})
+    return render(request, "hub/grid.html", tiles=tiles, active="hub-grid")
+
+
+@router.get("/grid/status", dependencies=[Depends(require_hub_admin)])
+def grid_status():
+    """What the grid refreshes every few seconds. Asking also tells the nodes to keep sending their feeds."""
+    tiles = _tiles()
+    pgm.watch({t["event_id"] for t in tiles if t["feed"]["relay"] and t["node_id"]})
+    return {"tiles": {t["key"]: {k: t[k] for k in ("node", "online", "seen", "pending", "counts", "last_scan")}
+                      | {"live": t["feed"].get("live", False)} for t in tiles}}
+
+
+@router.get("/pgm/{eid}/{sid}/{name}", dependencies=[Depends(require_hub_admin)])
+def pgm_file(eid: int, sid: int, name: str):
+    p = pgm.file(eid, sid, name)
+    if p is None:
+        raise HTTPException(404, "Not found")
+    kind = "application/vnd.apple.mpegurl" if name.endswith(".m3u8") else "video/mp2t"
+    return FileResponse(p, media_type=kind, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/events/new", response_class=HTMLResponse, dependencies=[Depends(require_hub_admin)])
@@ -332,3 +372,31 @@ async def api_upload(request: Request, eid: int, base: int, force: int = 0, reas
         finally:
             del blob
     return {"ok": True, "rev": new}
+
+
+@router.get("/api/pgm")
+def api_pgm(node: dict = Depends(_node)):
+    """Which of its sites' feeds the hub's grid wants from this node now (asked every few seconds)."""
+    eid = hub.running_event(node["id"])
+    return {"event_id": eid, "send": eid is not None and pgm.wanted(eid)}
+
+
+@router.put("/api/pgm/{eid}/{sid}/{name}")
+async def api_pgm_put(request: Request, eid: int, sid: int, name: str, node: dict = Depends(_node)):
+    """A segment or the playlist of a site's small PGM copy. Only from the node running that event."""
+    if hub.running_event(node["id"]) != eid:
+        raise HTTPException(403, "This event is not running on this node")
+    if not pgm.valid_name(name):
+        raise HTTPException(400, "Bad file name")
+    if not pgm.wanted(eid):
+        return {"ok": False, "wanted": False}
+    data = b""
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > pgm.SEGMENT_MAX:
+            raise HTTPException(413, "Too large")
+    try:
+        await run_in_threadpool(pgm.store, eid, sid, name, data)
+    except ValueError as err:
+        raise HTTPException(400, str(err))
+    return {"ok": True}

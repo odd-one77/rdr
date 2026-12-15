@@ -156,6 +156,12 @@ CSV). Manage opens an event in the normal admin pages, so people, devices,
 imports and the End of show report all work per event. Techs and phones pick an
 event first.
 
+**Grid** (on the hub) shows one tile per site: its PGM, and out, in, damaged
+and lost as that site's desk counts them. A camera or capture card feed comes
+from the site node as a small copy (360p, about 0.5 Mbit/s per site), sent
+only while someone has the grid open. YouTube, HLS and file feeds play
+directly.
+
 **On a site node:** Admin, Hub link. Enter the hub's address and the node's
 key, then Run this event here. The hub's copy replaces the node's data (a
 snapshot is kept). From then on:

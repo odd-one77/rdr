@@ -63,6 +63,7 @@ ACCESS_REFRESH_SECONDS = 7 * 86400   # a browser in daily use never reaches the 
 MB = 1024 * 1024
 BODY_LIMITS = (   # first matching prefix wins
     ("/admin/backup", 512 * MB),
+    ("/hub/api/pgm/", 4 * MB),   # a few seconds of a site's small PGM copy
     ("/hub/api/", 256 * MB),   # a site node sending its copy of an event
     ("/admin/import", 32 * MB),
     ("/admin", 8 * MB),
@@ -423,8 +424,8 @@ def csp_for(path: str, nonce: str) -> str:
     if path.startswith(("/uploads/", "/streams/")):
         # files an admin uploaded (the event logo may be an SVG) never get to run anything
         return "default-src 'none'; style-src 'unsafe-inline'; sandbox"
-    # the mirror plays whatever feed address the admin set, so it alone may load media from elsewhere
-    feed = " https: http:" if path == "/mirror" else ""
+    # the mirror and the hub's grid play whatever feed address the admin set, so they alone may load media from elsewhere
+    feed = " https: http:" if path in ("/mirror", "/hub/grid") else ""
     return ("default-src 'self'; "
             f"script-src 'self' 'nonce-{nonce}'; "
             "style-src 'self' 'unsafe-inline'; "
