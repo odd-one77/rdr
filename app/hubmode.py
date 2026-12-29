@@ -56,7 +56,8 @@ class HubMiddleware:
             return
         eid = picked_event(scope)
         e = hub.event(eid) if eid else None
-        if e and not e["archived"] and hub.event_db_path(eid).exists():
+        # the ROC's own pages never work inside an event, even with one open: events are edited only from inside
+        if e and not e["archived"] and hub.event_db_path(eid).exists() and not path.startswith("/hub"):
             set_db_path(hub.event_db_path(eid))
             scope.setdefault("state", {})["hub_event"] = e
             if e["node_id"] and scope.get("method", "GET").upper() in UNSAFE and path.startswith("/api/") and path != "/api/ping":

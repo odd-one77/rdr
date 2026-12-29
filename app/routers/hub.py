@@ -42,6 +42,15 @@ def _open(eid: int, target: str, request: Request) -> RedirectResponse:
     return resp
 
 
+@router.get("/leave", dependencies=[Depends(require_hub)])
+def leave(request: Request):
+    """Out of the open event and back to the ROC: the event and the kiosk's tech pick are forgotten."""
+    resp = RedirectResponse("/hub", status_code=303)
+    resp.delete_cookie(EVENT_COOKIE)
+    resp.delete_cookie(TECH_COOKIE)
+    return resp
+
+
 # -- pages ----------------------------------------------------------------------
 
 @router.get("", response_class=HTMLResponse, dependencies=[Depends(require_hub_admin)])

@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% block topnav %}
 <nav>
-  {% if hub_mode %}<a class="btn sm ghost" href="/hub" title="Overview of every event">The ROC</a>{% endif %}
   <a class="btn sm ghost" href="/">Kiosk</a>
   <a class="btn sm ghost" href="/mirror" target="_blank">Mirror</a>
   <form class="inline-form" method="post" action="/admin/logout"><button class="btn sm ghost">Log out</button></form>
@@ -10,7 +9,13 @@
 {% block content %}
 <div class="admin">
   <aside class="sidenav">
-    {% if hub_mode %}
+    {% if hub_mode and hub_event %}
+    <div class="in-event">
+      <div class="k">Event</div>
+      <div class="name">{{ hub_event.name }}</div>
+      <a class="btn block" href="/hub/leave" title="Close this event and go back to the overview">Back to the ROC</a>
+    </div>
+    {% elif hub_mode %}
     <div class="group">The ROC</div>
     <a href="/hub" class="{{ 'on' if active == 'hub' }}">Overview</a>
     <a href="/hub/grid" class="{{ 'on' if active == 'hub-grid' }}">Grid</a>
@@ -19,7 +24,6 @@
     <a href="/hub/reports" class="{{ 'on' if active == 'hub-reports' }}">All events</a>
     {% endif %}
     {% if not hub_mode or hub_event %}
-    {% if hub_mode %}<div class="group">{{ hub_event.name }}</div>{% endif %}
     <a href="/admin" class="{{ 'on' if active == 'dashboard' }}">Dashboard</a>
     <div class="group">Event</div>
     <a href="/admin/event" class="{{ 'on' if active == 'event' }}">Event and sites</a>

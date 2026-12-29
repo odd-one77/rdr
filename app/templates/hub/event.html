@@ -22,7 +22,7 @@
             {% if e.node_state.unsent %} · <span class="amber">has changes not sent yet</span>{% endif %}</p>
           <p class="help">Scanning on the ROC is off while a node runs the event. People, devices and sites can still be managed here; the node picks the changes up. If the node is gone for good, release the event: the ROC's copy (the node's last copy) can then be scanned, and the node is asked what to do if it comes back.</p>
         {% else %}
-          <p>Not running on a site node. It can be scanned here, or taken by a node from its ROC link page.</p>
+          <p>Not running on a site node. Open the event to work on it, or give it to a node under Site nodes.</p>
         {% endif %}
       </div>
       {% if e.node_id %}<div class="panel-foot"><form method="post" action="/hub/events/{{ e.id }}/release"><button class="btn danger" data-confirm="Release {{ info.name or e.name }} from {{ e.node_name }}? Anything the node has not sent yet stays on the node until it reconnects.">Release from node</button></form></div>{% endif %}

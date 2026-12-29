@@ -319,3 +319,18 @@ def test_delete_event_without_archiving(hub_server):
     assert r.headers["location"].startswith("/hub?") and hc.get(f"/hub/events/{eid}").status_code == 404
     assert not (data / "hub" / "events" / str(eid)).exists()
     assert any(p.name.startswith(f"event-{eid}-") for p in (data / "hub" / "deleted").iterdir())
+
+
+def test_roc_and_event_are_separate(hub_server):
+    """Inside an event: only the event's pages and one way back. The ROC's pages never work inside an event."""
+    url, hc, data = hub_server
+    eid = int(re.search(r"/hub/events/(\d+)", hc.post("/hub/events/new", data={"name": "Inside Show"}).headers["location"]).group(1))
+    hc.get(f"/hub/events/{eid}/open")
+    inside = hc.get("/admin/people").text
+    assert "Inside Show" in inside and 'href="/hub/leave"' in inside and 'href="/hub/grid"' not in inside
+    roc = hc.get("/hub").text                          # the event is still open, but this is the ROC's page
+    assert 'href="/hub/grid"' in roc and 'href="/admin/people"' not in roc and 'href="/hub/leave"' not in roc
+    r = hc.get("/hub/leave")
+    assert r.headers["location"] == "/hub" and 'rdr_event=""' in r.headers.get("set-cookie", "")
+    hc.cookies.delete("rdr_event")
+    assert hc.get("/admin/people").headers["location"] == "/hub"   # no event open: back to the overview

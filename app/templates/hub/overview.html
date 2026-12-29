@@ -25,7 +25,7 @@
     <tr data-event="{{ e.id }}">
       <td><a href="/hub/events/{{ e.id }}"><b>{{ e.info.name or e.name }}</b></a>{% if e.info.show_name %}<div class="muted sm">{{ e.info.show_name }}</div>{% endif %}</td>
       <td>{{ e.info.sites | map(attribute='name') | join(', ') }}</td>
-      <td>{{ e.node_name or 'The ROC' }}</td>
+      <td>{% if e.node_name %}{{ e.node_name }}{% else %}<span class="dim">No site node</span>{% endif %}</td>
       <td data-conn>{% if e.node_id %}{% if e.node_state.pending %}<span class="conn wait">Waiting for a choice on site</span>{% elif e.node_online %}<span class="conn on">Online · {{ e.node_seen_text }}</span>{% else %}<span class="conn off">Offline · {{ e.node_seen_text }}</span>{% endif %}{% else %}<span class="muted">Not on a node</span>{% endif %}</td>
       <td class="num red" data-out>{{ c.out or 0 }}</td><td class="num green" data-in>{{ c['in'] or 0 }}</td><td class="num amber" data-bad>{{ (c.damaged or 0) + (c.lost or 0) or '' }}</td>
       <td class="mono muted" data-scan>{{ e.info.last_scan or '' }}</td>

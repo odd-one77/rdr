@@ -714,3 +714,7 @@ body.locked { overflow: hidden; }
 .table-form .merge-to { width: 130px; }
 /* a tinted basket row bleeds past the column edge so its text stays in line with the plain rows */
 .kiosk-main .basket li.warn, .kiosk-main .basket li.conflict { margin: 0 calc(-1 * var(--s3)); padding-left: var(--s3); padding-right: var(--s3); border-radius: var(--radius); }
+/* ROC: inside an event the sidebar opens with the event's name and the one way back out */
+.sidenav .in-event { padding: var(--s3) var(--s3) var(--s4); margin-bottom: var(--s3); border-bottom: 1px solid var(--border); }
+.sidenav .in-event .k { font: 400 12px/1.4 var(--mono); color: var(--muted); }
+.sidenav .in-event .name { font-weight: 600; font-size: 15px; margin: 2px 0 var(--s3); overflow-wrap: anywhere; }
