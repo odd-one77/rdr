@@ -401,7 +401,7 @@ td.actions { white-space: nowrap; text-align: right; }
 .mirror-head .title { text-align: right; }
 .mirror-head .title .ev { font-size: 24px; font-weight: 700; }
 .mirror-head .title .show { color: var(--muted); font-size: 14px; }
-.mirror-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: var(--s6); padding: var(--s6); min-height: 0; align-items: stretch; transition: grid-template-columns var(--move) ease; }
+.mirror-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: var(--s6); padding: var(--s6); min-height: 0; align-items: stretch; border-radius: 16px; transition: grid-template-columns var(--move) ease, background-color var(--move) ease; }
 .mirror .video-wrap.hidden { display: none; }
 .mirror-body.no-video.pgm-small, .mirror-body.no-video.pgm-half, .mirror-body.no-video.pgm-large { grid-template-columns: 1fr; }
 .mirror-body.no-video { grid-template-columns: 1fr; }
@@ -452,6 +452,12 @@ td.actions { white-space: nowrap; text-align: right; }
 .mirror-body.pgm-large { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
 .mirror .video .pgm { position: absolute; top: 10px; left: 10px; background: var(--red); color: #fff; font-weight: 700; font-size: 11px; padding: 2px 7px; border-radius: 3px; letter-spacing: .06em; z-index: 2; }
 .mirror .video .status { position: absolute; bottom: 10px; left: 10px; font-size: 12px; color: var(--muted); z-index: 2; }
+/* nobody at the desk: the body turns into a Riedel red field (riedel.net's opening section), the PGM sits on it as a rounded card */
+.mirror-body.idle-field { background: var(--red); margin: 0 var(--s4) var(--s4); }
+.mirror-body.idle-field .idle, .mirror-body.idle-field .idle .big, .mirror-body.idle-field .idle .sub, .mirror-body.idle-field .idle .k { color: #fff; }
+.mirror-body.idle-field .idle .credit { color: rgba(255,255,255,.8); }
+.mirror-body.idle-field .idle .k { font-size: 18px; }
+.mirror-body.idle-field .video { border: 0; border-radius: 12px; }
 .mirror-foot { display: flex; justify-content: space-between; padding: var(--s3) var(--s6); border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }
 
 /* ---- admin ------------------------------------------------------------------- */
