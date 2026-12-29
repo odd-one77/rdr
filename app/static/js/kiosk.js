@@ -76,12 +76,10 @@
   const clock = () => { $('#clock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
   setInterval(clock, 1000); clock();
 
-  // One stock figure: how many are in (ready to hand out) large, out and flagged small, and a bar of the split.
+  // One stock figure: how many are in, ready to hand out; how many are out only when some are.
   // Same markup as the dashboard's per-site stock (admin/dashboard.html).
   function stockCell(name, x, cls = '') {
-    const bad = (x.n_lost || 0) + (x.n_damaged || 0);
-    return `<div class="st ${cls}"><span class="nm">${esc(name)}</span><span class="v"><b>${x.n_in}</b> in<span class="out">${x.n_out} out</span>${bad ? `<span class="bad">${bad} flagged</span>` : ''}</span>` +
-      `<span class="bar"><i class="in" style="flex:${x.n_in}"></i><i class="out" style="flex:${x.n_out}"></i><i class="bad" style="flex:${bad}"></i></span></div>`;
+    return `<div class="st ${cls}"><span class="nm">${esc(name)}</span><span class="v"><b>${x.n_in}</b>${x.n_out ? `<span class="out">${x.n_out} out</span>` : ''}</span></div>`;
   }
   async function refreshSummary() {
     try {

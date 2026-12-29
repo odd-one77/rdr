@@ -19,10 +19,10 @@
 <div class="kiosk-main">
   <div class="col">
     <div class="panel fill">
-      <div class="panel-head"><h2><span class="step">01</span>Who</h2><div class="row"><button class="btn sm ghost hidden" id="btnPrev" title="Bring back the last person (F3)"></button><button class="btn sm ghost" id="btnNewPerson">New person</button></div></div>
+      <div class="panel-head"><h2>Who</h2><div class="row"><button class="btn sm ghost hidden" id="btnPrev" title="Bring back the last person (F3)"></button><button class="btn sm ghost" id="btnNewPerson">New person</button></div></div>
       <div class="panel-body pad-search">
         <div class="search-box">
-          <input type="search" id="personSearch" placeholder="Name, phone or ID" autocomplete="off">
+          <input type="search" id="personSearch" placeholder="Find a person  (F2)" autocomplete="off">
           <div class="results hidden" id="personResults"></div>
         </div>
       </div>
@@ -40,11 +40,10 @@
           <input type="text" id="scanInput" placeholder="Scan or type an SI number" autocomplete="off" autofocus>
           <div class="results hidden" id="scanResults"></div>
         </div>
-        <div class="scan-hint"><span><kbd>F4</kbd>Scan</span><span><kbd>F2</kbd>Find person</span><span><kbd>F3</kbd>Last person</span><span>Last few digits pick from a list.</span></div>
       </div>
     </div>
     <div class="panel fill">
-      <div class="panel-head"><h2><span class="step">02</span>Devices <span class="mono muted" id="basketCount">0</span></h2>
+      <div class="panel-head"><h2>Devices <span class="muted" id="basketCount">0</span></h2>
         <div class="row"><button class="btn sm ghost hidden" id="btnAddAssigned">Add reserved</button><button class="btn sm ghost" id="btnClear">Clear</button></div></div>
       <div class="panel-body tight">
         <ul class="basket" id="basket"></ul>
@@ -55,11 +54,10 @@
 
   <div class="col col-right">
     <div class="panel confirm">
-      <div class="panel-head"><h2><span class="step">03</span>Confirm</h2></div>
       <div class="panel-body">
         <p class="hint" id="actionHint">Scan devices to sign in. Pick a person first to sign out.</p>
-        <button class="btn primary lg block" id="btnSignOut" disabled>Sign out</button><kbd class="key">F9</kbd>
-        <button class="btn success lg block" id="btnSignIn" disabled>Sign in</button><kbd class="key">F8</kbd>
+        <button class="btn primary lg block" id="btnSignOut" data-key="F9" disabled>Sign out</button>
+        <button class="btn success lg block" id="btnSignIn" data-key="F8" disabled>Sign in</button>
       </div>
     </div>
     <div class="panel fill feed-panel">

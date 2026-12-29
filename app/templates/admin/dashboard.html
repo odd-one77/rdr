@@ -31,7 +31,7 @@
     {% for site, s in per_site %}
     <div class="panel">
       <div class="panel-head"><h2>{{ site.name }}</h2><span class="muted sm">{{ 'Own stock + shared' if site.stock_mode == 'specific' else 'Shared stock' }} · <span class="green">{{ s.totals.n_in }} in</span> · <span class="red">{{ s.totals.n_out }} out</span></span></div>
-      <div class="panel-body"><div class="stock">{% for t in s.types %}{% set bad = (t.n_lost or 0) + (t.n_damaged or 0) %}<div class="st"><span class="nm">{{ t.name }}</span><span class="v"><b>{{ t.n_in }}</b> in<span class="out">{{ t.n_out }} out</span>{% if bad %}<span class="bad">{{ bad }} flagged</span>{% endif %}</span><span class="bar"><i class="in" style="flex:{{ t.n_in }}"></i><i class="out" style="flex:{{ t.n_out }}"></i><i class="bad" style="flex:{{ bad }}"></i></span></div>{% endfor %}</div></div>
+      <div class="panel-body"><div class="stock">{% for t in s.types %}<div class="st"><span class="nm">{{ t.name }}</span><span class="v"><b>{{ t.n_in }}</b>{% if t.n_out %}<span class="out">{{ t.n_out }} out</span>{% endif %}</span></div>{% endfor %}</div></div>
     </div>
     {% endfor %}
   </div>
