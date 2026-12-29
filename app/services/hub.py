@@ -288,13 +288,16 @@ def set_archived(eid: int, archived: bool) -> None:
 
 
 def delete_event(eid: int) -> None:
-    """Only an archived event can be deleted; its folder is moved aside, not erased."""
+    """Any event a node is not running can be deleted; its folder is moved aside, not erased."""
     con = hub_db()
     try:
-        row = con.execute("SELECT archived, name FROM hub_events WHERE id = ?", (eid,)).fetchone()
-        if not row or not row["archived"]:
-            raise ValueError("Archive the event before deleting it")
+        row = con.execute("SELECT node_id, name FROM hub_events WHERE id = ?", (eid,)).fetchone()
+        if not row:
+            raise ValueError("No such event")
+        if row["node_id"]:
+            raise ValueError("A node is running this event. Release it first.")
         with con:
+            con.execute("UPDATE hub_nodes SET assigned_event_id = NULL WHERE assigned_event_id = ?", (eid,))
             con.execute("DELETE FROM hub_events WHERE id = ?", (eid,))
             log(con, "deleted", row["name"], eid)
     finally:

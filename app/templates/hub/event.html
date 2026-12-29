@@ -57,11 +57,11 @@
     </div>
 
     <div class="panel">
-      <div class="panel-head"><h2>Archive</h2></div>
-      <div class="panel-body"><p class="help">{{ 'An archived event is out of the lists and cannot be taken by a node. It can be deleted, which moves its folder aside on the server.' if not e.archived else 'Archived. Put it back in the list, or delete it.' }}</p></div>
+      <div class="panel-head"><h2>Archive or delete</h2></div>
+      <div class="panel-body"><p class="help">{{ 'Archiving takes it out of the lists; a node can no longer take it.' if not e.archived else 'Archived. Put it back in the list, or delete it.' }} Deleting removes it from the hub and moves its folder to hub/deleted on the server.{% if e.node_id %} {{ e.node_name }} is running it: release it first.{% endif %}</p></div>
       <div class="panel-foot">
         <form method="post" action="/hub/events/{{ e.id }}/archive"><input type="hidden" name="archived" value="{{ '0' if e.archived else '1' }}"><button class="btn">{{ 'Back in the list' if e.archived else 'Archive' }}</button></form>
-        {% if e.archived %}<form class="lead" method="post" action="/hub/events/{{ e.id }}/delete"><button class="btn danger" data-confirm="Delete {{ info.name or e.name }}? Its folder is moved to hub/deleted on the server.">Delete</button></form>{% endif %}
+        {% if not e.node_id %}<form class="lead" method="post" action="/hub/events/{{ e.id }}/delete"><button class="btn danger" data-confirm="Delete {{ info.name or e.name }}? Its folder is moved to hub/deleted on the server.">Delete</button></form>{% endif %}
       </div>
     </div>
   </div>

@@ -300,3 +300,20 @@ def test_hub_grid_shows_each_site_and_its_pgm(hub_server, client, keep_node_data
     pgm.send_once(eid, sent)
     assert hc.get(f"/hub/pgm/{eid}/{sid}/seg00001.ts").status_code == 404
     assert hc.get(f"/hub/pgm/{eid}/{sid}/seg00003.ts").status_code == 200
+
+
+def test_delete_event_without_archiving(hub_server):
+    """Any event can be deleted unless a node is running it; the folder is kept aside, not erased."""
+    import sqlite3
+    url, hc, data = hub_server
+    eid = int(re.search(r"/hub/events/(\d+)", hc.post("/hub/events/new", data={"name": "Scratch Event"}).headers["location"]).group(1))
+    con = sqlite3.connect(data / "hub" / "hub.db")
+    con.execute("UPDATE hub_events SET node_id = 999 WHERE id = ?", (eid,)); con.commit()
+    r = hc.post(f"/hub/events/{eid}/delete")
+    assert "err=" in r.headers["location"] and hc.get(f"/hub/events/{eid}").status_code == 200
+    con.execute("UPDATE hub_events SET node_id = NULL WHERE id = ?", (eid,)); con.commit(); con.close()
+    assert ">Delete<" in hc.get(f"/hub/events/{eid}").text
+    r = hc.post(f"/hub/events/{eid}/delete")
+    assert r.headers["location"].startswith("/hub?") and hc.get(f"/hub/events/{eid}").status_code == 404
+    assert not (data / "hub" / "events" / str(eid)).exists()
+    assert any(p.name.startswith(f"event-{eid}-") for p in (data / "hub" / "deleted").iterdir())
