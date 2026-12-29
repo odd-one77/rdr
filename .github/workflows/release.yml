@@ -72,7 +72,8 @@ jobs:
           tar -xzf /dist/rdr-debian-*.tar.gz -C /tmp
           bash /tmp/rdr-debian-*/installer/install_debian.sh --hub
           grep -q '"role": "hub"' /var/lib/rdr/config.json
-          test -f /var/lib/rdr/certs/server.crt
+          test ! -f /var/lib/rdr/certs/server.crt   # no own certificate unless RDR_HTTPS=1: a proxy in front does HTTPS
+          ! grep -q '"https": true' /var/lib/rdr/config.json
           setpriv --reuid=rdr --regid=rdr --init-groups env RDR_DATA_DIR=/var/lib/rdr /opt/rdr/.venv/bin/python /opt/rdr/run.py --no-browser &
           PID=$!
           for i in $(seq 1 60); do
