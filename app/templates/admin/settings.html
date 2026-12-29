@@ -79,7 +79,7 @@
   </section>
 
   <section class="set-section" data-tab="phones">
-    <div class="set-head"><div><h2>HTTPS for phones</h2><p>Phones only allow the camera on a secure address. This adds an HTTPS server with a local certificate; each phone trusts it once from <span class="mono">/trust</span>.</p></div>{% if https.on %}<span class="badge in">On · port {{ https.port }}</span>{% else %}<span class="badge neutral">Off</span>{% endif %}</div>
+    <div class="set-head"><div><h2>HTTPS for phones</h2><p>Phones only allow the camera on a secure address. This adds an HTTPS server with a local certificate; each phone trusts it once from the <a href="/trust">phone setup page</a>.</p></div>{% if https.on %}<span class="badge in">On · port {{ https.port }}</span>{% else %}<span class="badge neutral">Off</span>{% endif %}</div>
     <div class="panel">
       {% if https.on %}
       <div class="set-row">

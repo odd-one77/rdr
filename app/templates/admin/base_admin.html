@@ -25,19 +25,18 @@
     {% endif %}
     {% if not hub_mode or hub_event %}
     <a href="/admin" class="{{ 'on' if active == 'dashboard' }}">Dashboard</a>
-    <div class="group">Event</div>
-    <a href="/admin/event" class="{{ 'on' if active == 'event' }}">Event and sites</a>
-    <div class="group">Data</div>
     <a href="/admin/people" class="{{ 'on' if active == 'people' }}">People</a>
     <a href="/admin/devices" class="{{ 'on' if active == 'devices' }}">Devices</a>
-    <a href="/admin/transfer" class="{{ 'on' if active == 'transfer' }}">Stock transfer</a>
-    <a href="/admin/types" class="{{ 'on' if active == 'types' }}">Device types</a>
-    <a href="/admin/import" class="{{ 'on' if active == 'import' }}">Import</a>
-    <div class="group">Records</div>
     <a href="/admin/transactions" class="{{ 'on' if active == 'transactions' }}">Transactions</a>
     <a href="/admin/reports" class="{{ 'on' if active == 'reports' }}">End of show</a>
-    {% endif %}
+    <div class="group">Set up</div>
+    <a href="/admin/event" class="{{ 'on' if active == 'event' }}">Event and sites</a>
+    <a href="/admin/import" class="{{ 'on' if active == 'import' }}">Import</a>
+    <a href="/admin/types" class="{{ 'on' if active == 'types' }}">Device types</a>
+    <a href="/admin/transfer" class="{{ 'on' if active == 'transfer' }}">Stock transfer</a>
+    {% else %}
     <div class="group">System</div>
+    {% endif %}
     <a href="/admin/settings" class="{{ 'on' if active == 'settings' }}">Settings</a>
     {% if not hub_mode %}
     <a href="/admin/bolero" class="{{ 'on' if active == 'bolero' }}">Bolero link</a>

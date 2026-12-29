@@ -180,6 +180,10 @@ p.help + .field, p.help + .grid, p.help + form, p.help + .row { margin-top: var(
 .drawer-nav a:hover { background: var(--panel-2); }
 .drawer-nav a span { color: var(--muted); font-size: 12px; }
 .drawer-foot { margin-top: auto; padding: var(--s3) var(--s4); font-size: 12px; border-top: 1px solid var(--border); }
+.drawer-small { display: flex; flex-wrap: wrap; gap: var(--s2); margin-bottom: var(--s3); }
+.drawer-keys { display: grid; grid-template-columns: auto 1fr; gap: 6px var(--s3); margin: var(--s2) var(--s4) 0; padding-top: var(--s3); border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+.drawer-keys dt { font-family: var(--mono); color: var(--text); }
+.drawer-keys dd { margin: 0; }
 
 /* status messages: fixed bottom-right, slide in, slide back out */
 @keyframes toastIn { from { transform: translateX(calc(100% + 32px)); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -718,3 +722,6 @@ body.locked { overflow: hidden; }
 .sidenav .in-event { padding: var(--s3) var(--s3) var(--s4); margin-bottom: var(--s3); border-bottom: 1px solid var(--border); }
 .sidenav .in-event .k { font: 400 12px/1.4 var(--mono); color: var(--muted); }
 .sidenav .in-event .name { font-weight: 600; font-size: 15px; margin: 2px 0 var(--s3); overflow-wrap: anywhere; }
+/* phones zoom into any field under 16px when it is focused; 16px keeps the page still */
+@media (max-width: 760px) { input, select, textarea { font-size: 16px; } }
+html { touch-action: manipulation; }   /* no double-tap zoom */
