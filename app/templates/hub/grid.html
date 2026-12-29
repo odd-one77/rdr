@@ -22,9 +22,6 @@
   .tile .nums span { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
   .tile .nums strong { font-family: var(--mono); font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .tile .scan { font-size: 11px; color: var(--muted); font-family: var(--mono); }
-  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
-  .seg button { background: transparent; border: 0; color: var(--muted); padding: 6px 10px; font: inherit; font-size: 12px; cursor: pointer; }
-  .seg button.on { background: var(--panel-3); color: var(--text); }
 </style>
 
 <div class="page-head"><div><h1>Grid</h1><div class="sub">Every site's PGM and its devices out and in, at a glance. Click a picture for full screen.</div></div>
@@ -48,7 +45,7 @@
   </div>
   {% endfor %}
 </div>
-<p class="help" style="margin-top: 12px">Counts are what each site's desk sees: its own stock plus any shared stock. Camera and capture card feeds come from the site node as a small copy, sent only while this page is open (about 0.5 Mbit/s per site).</p>
+<p class="help" style="margin-top: 12px; max-width: 720px">Counts are what each site's desk sees: its own stock plus any shared stock. Camera and capture card feeds come from the site node as a small copy, sent only while this page is open (about 0.5 Mbit/s per site).</p>
 {% else %}
 <div class="panel"><div class="empty">No events with sites yet. <a href="/hub/events/new">Create an event</a>.</div></div>
 {% endif %}

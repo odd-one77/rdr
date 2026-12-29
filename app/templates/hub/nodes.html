@@ -19,7 +19,7 @@
     <div class="table-wrap"><table>
       <thead><tr><th>Node</th><th>Event</th><th>Connection</th><th>Version</th><th></th></tr></thead>
       <tbody>{% for n in nodes %}<tr>
-        <td><b>{{ n.name }}</b>{% if n.revoked %} <span class="badge neutral">Removed</span>{% endif %}<div class="muted sm">Added {{ n.created_at[:10] }}{% if n.last_ip %} · <span class="mono">{{ n.last_ip }}</span>{% endif %}</div></td>
+        <td><b>{{ n.name }}</b>{% if n.revoked %} <span class="badge neutral">Removed</span>{% endif %}<div class="muted sm nowrap">Added {{ n.created_at[:10] }}{% if n.last_ip %} · <span class="mono">{{ n.last_ip }}</span>{% endif %}</div></td>
         <td>{% if not n.revoked %}<form class="inline-form" method="post" action="/hub/nodes/{{ n.id }}/assign">
             <select name="event_id" aria-label="Event for {{ n.name }}">
               <option value="">No event</option>
