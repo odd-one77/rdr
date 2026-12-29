@@ -12,21 +12,50 @@
     const t = e.target.closest('[data-toggle]');
     if (t) { e.preventDefault(); const el = document.querySelector(t.dataset.toggle); if (el) el.classList.toggle('hidden'); }
   });
+  // Bind each element once: init() runs again after a filter swaps the page content in.
+  const fresh = el => el && !el.dataset.bound && (el.dataset.bound = '1');
+  let swapSeq = 0;
+  // GET filters fetch the page and swap the content in place: no reload, the cursor stays in the search box.
+  async function swap(form) {
+    const url = form.action.split('?')[0] + '?' + new URLSearchParams(new FormData(form));
+    const seq = ++swapSeq;
+    try {
+      const r = await fetch(url, { credentials: 'same-origin' });
+      if (!r.ok || r.redirected) throw new Error('reload');
+      const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+      if (seq !== swapSeq) return;                       // a newer filter already went out
+      const main = document.querySelector('main.content'), next = doc.querySelector('main.content');
+      const twin = next && next.querySelectorAll('form.filters')[[...main.querySelectorAll('form.filters')].indexOf(form)];
+      if (!twin) throw new Error('reload');
+      const a = document.activeElement, s = a && a.selectionStart, end = a && a.selectionEnd;
+      twin.replaceWith(form);                            // keep the live form: what is being typed is never lost
+      main.replaceChildren(...next.childNodes);
+      history.replaceState(null, '', url);
+      if (a && form.contains(a)) { a.focus(); try { a.setSelectionRange(s, end); } catch (e) { /* not a text field */ } }
+      init();
+    } catch (e) { form.submit(); }
+  }
+  function init() {
   // Filter forms apply themselves: selects/dates/checkboxes on change, text after a short pause.
   document.querySelectorAll('form.filters').forEach(form => {
+    if (!fresh(form)) return;
     let t = null;
-    const go = () => { form.requestSubmit ? form.requestSubmit() : form.submit(); };
+    const swappable = () => form.method === 'get' && !document.body.classList.contains('direct-edit') && 'DOMParser' in window;
+    const go = () => { if (swappable()) swap(form); else form.requestSubmit ? form.requestSubmit() : form.submit(); };
     form.addEventListener('change', e => { if (e.target.matches('select, input[type=checkbox], input[type=date]')) go(); });
-    form.addEventListener('input', e => { if (e.target.matches('input[type=search], input[type=text]')) { clearTimeout(t); t = setTimeout(go, 350); } });
-    form.addEventListener('submit', () => { const f = form.querySelector('input[type=search], input[type=text]'); if (f) sessionStorage.setItem('rdr-filter-focus', f.name); });
+    form.addEventListener('input', e => { if (e.target.matches('input[type=search], input[type=text]')) { clearTimeout(t); t = setTimeout(go, 200); } });
+    form.addEventListener('submit', e => {
+      if (swappable()) { e.preventDefault(); clearTimeout(t); swap(form); return; }
+      const f = form.querySelector('input[type=search], input[type=text]'); if (f) sessionStorage.setItem('rdr-filter-focus', f.name);
+    });
     const focusName = sessionStorage.getItem('rdr-filter-focus');
     if (focusName) { const f = form.querySelector(`[name="${focusName}"]`); if (f) { f.focus(); const v = f.value; f.value = ''; f.value = v; } sessionStorage.removeItem('rdr-filter-focus'); }
   });
   // Direct edit: a toggle at the top turns table cells into inputs that save when you leave them.
   const toggle = document.querySelector('[data-direct-edit]');
-  if (toggle) {
+  if (fresh(toggle)) {
     const key = 'rdr-direct-edit-' + toggle.dataset.directEdit;
-    const table = document.querySelector('table.editable, table.autosave');
+    let table = document.querySelector('table.editable, table.autosave');
     let dirty = false;
     const flash = (el, ok) => { el.classList.remove('saved', 'failed'); void el.offsetWidth; el.classList.add(ok ? 'saved' : 'failed'); };
     async function save(endpoint, id, field, value, el) {
@@ -83,7 +112,7 @@
   }
   // Stock transfer: every scan moves one device into the chosen site, in the order scanned.
   const tfScan = document.getElementById('tfScan');
-  if (tfScan) {
+  if (fresh(tfScan)) {
     const site = document.getElementById('tfSite'), list = document.getElementById('tfList'), count = document.getElementById('tfCount');
     const none = list.querySelector('.none');
     let moved = 0, queue = Promise.resolve();
@@ -125,6 +154,7 @@
   }
   // Person pickers: a search input + hidden id + results dropdown.
   document.querySelectorAll('[data-person-picker]').forEach(input => {
+    if (!fresh(input)) return;
     const box = input.closest('.search-box');
     const hidden = box.querySelector('input[type=hidden]');
     const results = box.querySelector('.results');
@@ -145,4 +175,6 @@
     input.addEventListener('blur', () => setTimeout(() => results.classList.add('hidden'), 150));
     input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const f = results.querySelector('.item'); if (f) f.onmousedown(); } });
   });
+  }
+  init();
 })();

@@ -48,4 +48,12 @@
   </main>
 </div>
 <script src="/static/js/admin.js?v={{ version }}"></script>
+{# Menu, table and page links load while the pointer rests on them (Chrome/Edge; elsewhere links work as before). Prefetch only: no script runs early. #}
+<script type="speculationrules" nonce="{{ request.state.csp_nonce }}">
+{"prefetch": [{"where": {"and": [
+  {"selector_matches": ".sidenav a, td a, .panel-foot a"},
+  {"not": {"selector_matches": "[download], [target], [data-confirm]"}},
+  {"not": {"href_matches": ["/*csv*", "/*export*", "/*download*", "/*backup*", "/*logout*"], "relative_to": "document"}}
+]}, "eagerness": "moderate"}]}
+</script>
 {% endblock %}

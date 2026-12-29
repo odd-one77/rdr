@@ -37,6 +37,8 @@
     created: 'Created', imported: 'Imported', assigned: 'Reserved', unassigned: 'Unreserved', transfer: 'Transfer',
   };
 
+  const searchCache = new Map(), personCache = new Map();
+  const dropCaches = () => { searchCache.clear(); personCache.clear(); };
   const state = { person: null, holdings: [], assignments: [], basket: [], scope: 'site', result: null, collector: null, recipients: [], served: [], lastPerson: null, autoPerson: false };
 
   // ---- api ---------------------------------------------------------------
@@ -47,7 +49,8 @@
     if (!r.ok) throw new Error(data.detail || data.error || `Request failed (${r.status})`);
     return data;
   }
-  const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body) });
+  // every change clears the search and person caches below: nothing shown after a sign out predates it
+  const post = (path, body) => { dropCaches(); return api(path, { method: 'POST', body: JSON.stringify(body) }); };
 
   // ---- toasts / modals ---------------------------------------------------
   function toast(kind, title, detail = '', ms = 4000) {
@@ -127,12 +130,22 @@
 
   // ---- person search -----------------------------------------------------
   const searchEl = $('#personSearch'), resultsEl = $('#personResults');
-  let searchTimer = null, activeIdx = -1, lastResults = [];
+  let searchTimer = null, activeIdx = -1, lastResults = [], searchSeq = 0;
+  // Answers are kept for a few seconds: backspacing or retyping a name shows its list at once.
+  // Any POST clears them (dropCaches), and another desk's changes show within seconds.
+  const cached = (map, key, load, ttl) => {
+    const hit = map.get(key);
+    if (hit && Date.now() - hit.at < ttl) return hit.p;
+    const p = load(); map.set(key, { p, at: Date.now() });
+    p.catch(() => map.delete(key));
+    return p;
+  };
+  const personDetail = id => cached(personCache, id, () => api(`/api/people/${id}`), 3000);
   searchEl.addEventListener('input', () => {
     clearTimeout(searchTimer);
     const q = searchEl.value.trim();
-    if (!q) { hideResults(); return; }
-    searchTimer = setTimeout(() => doSearch(q), 120);
+    if (!q) { searchSeq++; hideResults(); return; }
+    if (searchCache.has(q.toLowerCase())) doSearch(q); else searchTimer = setTimeout(() => doSearch(q), 40);
   });
   searchEl.addEventListener('keydown', e => {
     if (e.key === 'Enter') {
@@ -148,17 +161,22 @@
   });
   searchEl.addEventListener('blur', () => setTimeout(hideResults, 150));
   function hideResults() { resultsEl.classList.add('hidden'); activeIdx = -1; }
-  function paintActive() { resultsEl.querySelectorAll('.item').forEach((el, i) => el.classList.toggle('active', i === activeIdx)); }
+  function paintActive() {
+    resultsEl.querySelectorAll('.item').forEach((el, i) => el.classList.toggle('active', i === activeIdx));
+    if (lastResults[activeIdx]) personDetail(lastResults[activeIdx].id).catch(() => {});   // Enter then opens them with no wait
+  }
   async function doSearch(q) {
+    const seq = ++searchSeq;
     try {
-      const d = await api(`/api/people/search?q=${encodeURIComponent(q)}`);
+      const d = await cached(searchCache, q.toLowerCase(), () => api(`/api/people/search?q=${encodeURIComponent(q)}`), 10000);
+      if (seq !== searchSeq) return;                 // a later keystroke already asked: never show an older list over it
       lastResults = d.results; activeIdx = d.results.length ? 0 : -1;
       resultsEl.innerHTML = (state.collector ? `<div class="empty top"><span>${esc(state.collector.name)} is collecting. Pick who these devices are for.</span></div>` : '') +
         d.results.map(p => `<div class="item" data-id="${p.id}"><div><div class="name">${esc(p.name)} ${chips(p, null)}</div><div class="meta">${esc([p.dept, p.role, p.phone].filter(Boolean).join(' · '))}</div>${nameNote(p)}</div><div class="counts">${p.held_count ? `${p.held_count} out` : ''}</div></div>`).join('') +
         (d.packs || []).map(k => `<div class="empty"><span>Bolero ${esc(k.number)} is named <b>${esc(k.pack_name)}</b>. Nobody in RDR has this ID.</span><button class="btn sm" data-pack="${esc(k.number)}" data-pack-name="${esc(k.pack_name)}">Create</button></div>`).join('') +
         `<div class="empty"><span>${d.results.length ? 'Not listed?' : 'No match for “' + esc(q) + '”'}</span><button class="btn sm" data-new>+ Create “${esc(q)}”</button></div>`;
       resultsEl.classList.remove('hidden'); paintActive();
-      resultsEl.querySelectorAll('.item').forEach(el => el.onmousedown = () => selectPerson(+el.dataset.id));
+      resultsEl.querySelectorAll('.item').forEach(el => { el.onmousedown = () => selectPerson(+el.dataset.id); el.onmouseenter = () => personDetail(+el.dataset.id).catch(() => {}); });
       resultsEl.querySelector('[data-new]').onmousedown = () => openNewPerson(q);
       resultsEl.querySelectorAll('[data-pack]').forEach(el => el.onmousedown = () => openNewPerson(el.dataset.packName, el.dataset.pack));
     } catch (e) { toast('err', 'Search failed', e.message); }
@@ -168,7 +186,7 @@
   async function selectPerson(id, opts = {}) {
     hideResults();
     try {
-      const d = await api(`/api/people/${id}`);
+      const d = await personDetail(id);
       if (state.collector && id === state.collector.id) { toast('warn', `${d.person.name.split(' ')[0]} is the collector`, 'Pick the people they are collecting for, or press Exit.'); return; }
       if (opts.auto && (state.person || !state.basket.every(x => x.status === 'out' && x.holder_id === id))) return;   // the list changed while loading
       if (opts.auto) state.autoPerson = true; else if (!state.person || state.person.id !== id) state.autoPerson = false;
@@ -521,10 +539,10 @@
     results.forEach(r => (grouped[r.outcome] = grouped[r.outcome] || []).push(r.label || r.si));
     Object.entries(grouped).forEach(([o, items]) => { const [k, t] = NICE[o] || ['warn', o]; toast(k, `${t} · ${items.length}`, items.join(', '), 5000); });
   }
-  function setResult(kind, results, personName, groups) {
+  function setResult(kind, results, personName, groups, person = state.person) {
     const ok = results.filter(r => OK_OUTCOMES.includes(r.outcome));
     const brief = r => ({ si: r.si, label: r.label, type: r.type, linked_id: r.linked_id || '' });
-    state.result = ok.length ? { kind, person: personName || null, personInfo: state.person && !(personName || '').includes(',') ? { bolero_id: state.person.bolero_id, faceplate: state.person.faceplate || '' } : null, items: ok.map(brief), ts: Date.now() } : null;
+    state.result = ok.length ? { kind, person: personName || null, personInfo: person && !(personName || '').includes(',') ? { bolero_id: person.bolero_id, faceplate: person.faceplate || '' } : null, items: ok.map(brief), ts: Date.now() } : null;
     // Collected for others: the summary is addressed to the collector, with each person's devices under their name.
     if (state.result && groups) {
       state.result.collector = state.collector ? state.collector.name : '';
@@ -544,16 +562,26 @@
     sending = true; document.body.classList.add('sending');
     try { return await fn(...args); } finally { sending = false; document.body.classList.remove('sending'); }
   };
+  // Clear first: the desk is ready for the next person the moment the key is pressed, the server's answer follows.
+  // If it fails and nobody has started on the next person, the screen comes back as it was.
+  const snapshot = () => ({ person: state.person, holdings: state.holdings, assignments: state.assignments, basket: state.basket, autoPerson: state.autoPerson });
+  const untouched = () => !state.person && !state.basket.length;
+  function restore(before) { Object.assign(state, before); renderPerson(); renderBasket(); pushState(); }
+  function clearDesk() { state.basket = []; if (state.person) clearPerson(); else { renderBasket(); pushState(); } focusScan(); }
+  function failed(what, before, e) {
+    if (untouched()) { restore(before); toast('err', `${what} failed`, `${e.message}. Press again.`, 8000); }
+    else toast('err', `${what} failed`, `${e.message}. Check these: ${before.basket.map(x => x.label || x.si).join(', ')}`, 12000);
+  }
   $('#btnSignIn').onclick = guarded(async () => {
     if (!state.basket.length) return;
+    const before = snapshot();
+    clearDesk();
     try {
-      const d = await post('/api/signin', { device_ids: state.basket.map(x => x.id) });
+      const d = await post('/api/signin', { device_ids: before.basket.map(x => x.id) });
       announce(d.results);
-      setResult('in', d.results, state.person ? state.person.name : null);
-      state.basket = [];
-      if (state.person) clearPerson(); else { renderBasket(); pushState(); }
-      refreshSummary(); refreshFeed(); focusScan();
-    } catch (e) { toast('err', 'Sign in failed', e.message); }
+      setResult('in', d.results, before.person ? before.person.name : null, null, before.person); pushState();
+      refreshSummary(); refreshFeed();
+    } catch (e) { failed('Sign in', before, e); }
   });
 
   $('#btnSignOut').onclick = () => doSignOut([]);
@@ -566,6 +594,25 @@
     else if (state.person) groups[state.person.id] = { person: { id: state.person.id, name: state.person.name }, ids: state.basket.map(x => x.id) };
     const list = Object.values(groups);
     if (!list.length) return;
+    // Nothing for the server to ask about (out to someone else, lost, damaged): don't make the desk wait for it.
+    const one = list.length === 1 && !state.collector && !forceIds.length ? list[0] : null;
+    if (one && !state.basket.some(x => ['lost', 'damaged'].includes(x.status) || (x.status === 'out' && x.holder_id !== one.person.id))) {
+      const before = snapshot();
+      clearDesk();
+      try {
+        const d = await post('/api/signout', { person_id: one.person.id, device_ids: one.ids, force_ids: [], collector_id: null });
+        d.results.forEach(r => { r.for = one.person; });
+        const conflicts = d.results.filter(r => r.outcome === 'conflict');   // changed at another desk meanwhile
+        announce(d.results.filter(r => r.outcome !== 'conflict'));
+        setResult('out', d.results, one.person.name, null, before.person); pushState();
+        refreshSummary(); refreshFeed();
+        if (conflicts.length && untouched()) {
+          restore(Object.assign(before, { basket: before.basket.filter(x => conflicts.some(c => c.id === x.id)) }));
+          await refreshPerson(); renderPerson(); openConflicts(conflicts, one.person);
+        } else if (conflicts.length) toast('warn', 'Not signed out', conflicts.map(c => `${c.label || c.si}: ${c.message}`).join(', '), 12000);
+      } catch (e) { failed('Sign out', before, e); }
+      return;
+    }
     try {
       const results = [];
       for (const g of list) {
