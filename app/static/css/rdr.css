@@ -267,11 +267,35 @@ td.actions { white-space: nowrap; text-align: right; }
 .set-head > :last-child:not(div) { flex: none; }
 
 /* ---- kiosk ----------------------------------------------------------------- */
-.kiosk { display: grid; grid-template-rows: auto auto 1fr auto; height: 100vh; overflow: hidden; }
-.kiosk .summary-bar { display: flex; gap: var(--s3); align-items: center; padding: var(--s2) var(--s5); border-bottom: 1px solid var(--border); overflow-x: auto; }
-.kiosk .summary-bar .scope { font-size: 12px; color: var(--muted); white-space: nowrap; }
-.kiosk-main { display: grid; grid-template-columns: minmax(340px, 400px) minmax(0, 1fr) minmax(280px, 340px); gap: var(--s3); padding: var(--s3) var(--s5); min-height: 0; }
-@media (max-width: 1200px) { .kiosk-main { grid-template-columns: minmax(320px, 380px) minmax(0, 1fr); } .kiosk-main .col-right { display: none; } }
+.kiosk { display: grid; grid-template-rows: auto auto 1fr; height: 100vh; overflow: hidden; }
+.kiosk .summary-bar { display: flex; gap: var(--s5); align-items: center; padding: var(--s3) var(--s5); border-bottom: 1px solid var(--border); min-width: 0; }
+.scope-pick { flex: none; }
+.scope-pick .eyebrow { margin-bottom: 6px; font-size: 12px; white-space: nowrap; }
+/* left to right: who, devices, confirm. The buttons sit at the top of the last column, where the eye ends up. */
+.kiosk-main { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr) minmax(260px, 320px); gap: var(--s3); padding: var(--s3) var(--s5); min-height: 0; }
+@media (max-width: 1200px) { .kiosk-main { grid-template-columns: minmax(280px, 340px) minmax(0, 1fr) 240px; } .kiosk-main .feed-panel { display: none; } }
+.step { font-family: var(--mono); font-size: 12px; font-weight: 500; color: var(--red); margin-right: 10px; }
+.confirm .panel-body { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2) var(--s2); align-items: center; }
+.confirm .hint { grid-column: 1 / -1; color: var(--muted); font-size: 13px; line-height: 1.45; margin: 0 0 var(--s1); min-height: 38px; }
+.confirm .btn.lg { height: 56px; font-size: 17px; }
+.confirm .btn small { display: block; font-size: 11px; font-weight: 400; opacity: .8; }
+kbd, .key { font: 600 11px var(--mono); color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; }
+
+/* stock strip: each type's "in" figure large, out and flagged small, and a thin bar of the split; no boxes */
+.stock { display: flex; gap: 0; overflow-x: auto; scrollbar-width: thin; min-width: 0; flex: 1; }
+.stock .st { flex: none; display: grid; gap: 2px; min-width: 118px; padding: 0 var(--s4); border-left: 1px solid var(--border); }
+.stock .st:first-child { border-left: 0; padding-left: 0; }
+.stock .nm { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.stock .v { display: flex; align-items: baseline; gap: 4px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.stock .v b { font: 400 22px/1.1 var(--mono); color: var(--text); }
+.stock .v .out { color: #ff6b7a; margin-left: 6px; }
+.stock .v .bad { color: var(--amber); margin-left: 6px; }
+.stock .bar { display: flex; height: 3px; border-radius: 2px; overflow: hidden; background: var(--panel-3); margin-top: 4px; }
+.stock .bar .in { background: var(--green); } .stock .bar .out { background: var(--red); } .stock .bar .bad { background: var(--amber); }
+.stock .st.total .nm { color: var(--text); font-weight: 600; }
+/* inside a panel the strip wraps as a grid, so no row starts with a divider */
+.panel .stock { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: var(--s4) var(--s5); }
+.panel .stock .st { border-left: 0; padding: 0; min-width: 0; }
 .kiosk-main .col { display: flex; flex-direction: column; gap: var(--s3); min-height: 0; }
 .kiosk-main .panel { display: flex; flex-direction: column; min-height: 0; }
 .kiosk-main .panel .panel-body { overflow: auto; }
@@ -380,7 +404,8 @@ td.actions { white-space: nowrap; text-align: right; }
 .feed .act-in .what, .feed .act-restored .what { color: var(--green); }
 .feed .act-swap_in .what, .feed .act-swap_out .what, .feed .act-damaged .what, .feed .act-lost .what { color: var(--amber); }
 
-.toasts { position: fixed; right: var(--s5); bottom: 84px; display: flex; flex-direction: column; gap: var(--s2); z-index: 50; max-width: 400px; }
+.toasts { position: fixed; right: var(--s5); bottom: var(--s5); display: flex; flex-direction: column; gap: var(--s2); z-index: 50; max-width: 400px; }
+body:has(.phone .action-bar) .toasts { bottom: 84px; }   /* clear the phone's sticky Sign in / Sign out bar */
 .toast { background: var(--panel-2); border: 1px solid var(--border); padding: 8px 12px; border-radius: var(--radius); box-shadow: 0 8px 24px rgba(0,0,0,.45); font-size: 13px; animation: toastIn var(--move) var(--ease) both; }
 .toast.hide { animation: toastOut var(--move) ease-in forwards; }
 .toast.ok { border-color: var(--green); }

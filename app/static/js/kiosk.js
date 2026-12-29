@@ -76,14 +76,19 @@
   const clock = () => { $('#clock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
   setInterval(clock, 1000); clock();
 
+  // One stock figure: how many are in (ready to hand out) large, out and flagged small, and a bar of the split.
+  // Same markup as the dashboard's per-site stock (admin/dashboard.html).
+  function stockCell(name, x, cls = '') {
+    const bad = (x.n_lost || 0) + (x.n_damaged || 0);
+    return `<div class="st ${cls}"><span class="nm">${esc(name)}</span><span class="v"><b>${x.n_in}</b> in<span class="out">${x.n_out} out</span>${bad ? `<span class="bad">${bad} flagged</span>` : ''}</span>` +
+      `<span class="bar"><i class="in" style="flex:${x.n_in}"></i><i class="out" style="flex:${x.n_out}"></i><i class="bad" style="flex:${bad}"></i></span></div>`;
+  }
   async function refreshSummary() {
     try {
       const d = await api(`/api/summary?scope=${state.scope}`);
       const s = state.scope === 'site' ? d.site : d.all;
       const t = s.totals;
-      const bad = t.n_lost + t.n_damaged;
-      $('#summary').innerHTML = `<div class="chip total"><span class="name">All devices</span><span class="nums"><span class="in">${t.n_in} in</span><span class="out">${t.n_out} out</span>${bad ? `<span class="bad">${bad} !</span>` : ''}</span></div>` +
-        s.types.map(x => `<div class="chip"><span class="name">${esc(x.name)}</span><span class="nums"><span class="in">${x.n_in}</span><span class="out">${x.n_out}</span>${(x.n_lost + x.n_damaged) ? `<span class="bad">${x.n_lost + x.n_damaged}</span>` : ''}</span></div>`).join('');
+      $('#summary').innerHTML = stockCell('All devices', t, 'total') + s.types.map(x => stockCell(x.name, x)).join('');
     } catch (e) { /* ignore */ }
   }
   async function refreshFeed() {
@@ -661,6 +666,8 @@
     if (e.key === 'F2') { e.preventDefault(); searchEl.focus(); searchEl.select(); return; }
     if (e.key === 'F4') { e.preventDefault(); focusScan(); return; }
     if (e.key === 'F3') { e.preventDefault(); if (state.lastPerson) selectPerson(state.lastPerson.id); return; }
+    // finish without the mouse: the keys are printed next to the buttons
+    if ((e.key === 'F8' || e.key === 'F9') && !isModalOpen()) { e.preventDefault(); const b = $(e.key === 'F8' ? '#btnSignIn' : '#btnSignOut'); if (!b.disabled) b.click(); return; }
     if (e.key === 'Escape') { if (isModalOpen()) closeModal(); else if (state.collector && !drawer.classList.contains('open')) exitCollecting(); return; }
     if (isModalOpen()) return;
     const t = e.target;
