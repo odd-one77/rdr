@@ -251,7 +251,7 @@ def summary_lines(p: dict) -> list[str]:
     out = []
     for t, s in p["summary"].items():
         name = {"_event": "Event details", "_settings": "Settings"}.get(t, LABEL.get(t, t))
-        bits = [f"{s['from_node']} from this node" if s["from_node"] else "", f"{s['from_hub']} from the hub" if s["from_hub"] else "",
+        bits = [f"{s['from_node']} from this node" if s["from_node"] else "", f"{s['from_hub']} from the ROC" if s["from_hub"] else "",
                 f"{s['deleted']} removed" if s["deleted"] else ""]
         bits = [b for b in bits if b]
         if bits:

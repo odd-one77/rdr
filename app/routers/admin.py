@@ -1283,7 +1283,7 @@ def hub_take(event_id: int = Form(...), confirm: str = Form("")):
     except ValueError as e:
         return _redirect("/admin/hub", err=str(e))
     node.poke()
-    return _redirect("/admin/hub", msg=f"Running {r['event'] or 'the event'} on this node. It works on its own from now on and sends its copy to the hub.")
+    return _redirect("/admin/hub", msg=f"Running {r['event'] or 'the event'} on this node. It works on its own from now on and sends its copy to the ROC.")
 
 
 @router.post("/hub/sync", dependencies=[Depends(require_admin)])
@@ -1292,7 +1292,7 @@ def hub_sync():
     st = node.sync_once(manual=True)
     if st.get("last_error"):
         return _redirect("/admin/hub", err=st["last_error"])
-    return _redirect("/admin/hub", msg="Waiting for your choice below" if st.get("pending") else "In step with the hub")
+    return _redirect("/admin/hub", msg="Waiting for your choice below" if st.get("pending") else "In step with the ROC")
 
 
 @router.post("/hub/decide", dependencies=[Depends(require_admin)])
@@ -1313,7 +1313,7 @@ def hub_handback():
         node.hand_back()
     except node.HubError as e:
         return _redirect("/admin/hub", err=str(e))
-    return _redirect("/admin/hub", msg="Handed back. The hub has the final copy and can be scanned again; this node keeps its data.")
+    return _redirect("/admin/hub", msg="Handed back. The ROC has the final copy and can be scanned again; this node keeps its data.")
 
 
 @router.post("/hub/forget", dependencies=[Depends(require_admin)])
@@ -1321,4 +1321,4 @@ def hub_forget():
     from ..services import node
     node.stop()
     node.forget()
-    return _redirect("/admin/hub", msg="Unlinked from the hub. The data on this node is unchanged.")
+    return _redirect("/admin/hub", msg="Unlinked from the ROC. The data on this node is unchanged.")

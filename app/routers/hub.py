@@ -143,7 +143,7 @@ def event_open(request: Request, eid: int, to: str = "admin"):
 @router.post("/events/{eid}/release", dependencies=[Depends(require_hub_admin)])
 def event_release(eid: int):
     hub.release(eid)
-    return _redirect(f"/hub/events/{eid}", msg="Released. The hub's copy can be scanned again; the node will be asked what to do when it next connects.")
+    return _redirect(f"/hub/events/{eid}", msg="Released. The ROC's copy can be scanned again; the node will be asked what to do when it next connects.")
 
 
 @router.post("/events/{eid}/archive", dependencies=[Depends(require_hub_admin)])
@@ -276,7 +276,7 @@ def _node(request: Request) -> dict:
     node = hub.node_for_token(token)
     if node is None:
         security.limiter.fail("node key", origin)
-        raise HTTPException(401, "This node's key is not known to the hub")
+        raise HTTPException(401, "This node's key is not known to the ROC")
     security.limiter.ok("node key", origin)
     return node
 
@@ -284,7 +284,7 @@ def _node(request: Request) -> dict:
 def _event_or_404(eid: int) -> dict:
     e = hub.event(eid)
     if e is None:
-        raise HTTPException(404, "The hub has no such event")
+        raise HTTPException(404, "The ROC has no such event")
     return e
 
 
@@ -345,7 +345,7 @@ def api_release(eid: int, node: dict = Depends(_node)):
 def api_download(eid: int, node: dict = Depends(_node)):
     _event_or_404(eid)
     if not hub.may_read(eid, node):
-        raise HTTPException(403, "The hub has not given this event to this node")
+        raise HTTPException(403, "The ROC has not given this event to this node")
     rev, blob = hub.download(eid)
     return Response(blob, media_type="application/zip", headers={"X-RDR-Rev": str(rev)})
 

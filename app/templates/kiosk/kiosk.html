@@ -71,6 +71,7 @@
 <aside class="drawer" id="drawer" aria-label="Menu">
   <div class="panel-head"><h2 id="drawerTitle">{{ tech.display_name }} · {{ tech.site_name }}</h2><button class="btn sm ghost" id="btnDrawerClose" aria-label="Close">&#10005;</button></div>
   <nav class="drawer-nav">
+    {% if hub_mode %}<a href="/hub"><b>The ROC</b><span>Back to the overview of every event</span></a>{% endif %}
     <a href="/mirror?site={{ tech.site_id }}" target="_blank"><b>Mirror</b><span>Customer-facing screen for {{ tech.site_name }}</span></a>
     <a href="/admin"><b>Admin</b><span>Event, people, devices, reports, settings</span></a>
     <a href="/admin/transfer?to={{ tech.site_id }}"><b>Stock transfer</b><span>Scan devices into another site's stock</span></a>

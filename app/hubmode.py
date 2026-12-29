@@ -60,7 +60,7 @@ class HubMiddleware:
             set_db_path(hub.event_db_path(eid))
             scope.setdefault("state", {})["hub_event"] = e
             if e["node_id"] and scope.get("method", "GET").upper() in UNSAFE and path.startswith("/api/") and path != "/api/ping":
-                await _json(send, 409, f"{e['node_name']} is running this event on site. Scan there; the hub's copy is view only until the node hands it back.")
+                await _json(send, 409, f"{e['node_name']} is running this event on site. Scan there; the ROC's copy is view only until the node hands it back.")
                 return
         else:
             set_db_path(hub.HUB_DB)

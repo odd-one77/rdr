@@ -20,9 +20,9 @@
           <p><b>{{ e.node_name }}</b> is running this event since {{ e.taken_at }}.</p>
           <p>{% if e.node_state.pending %}<span class="conn wait">Back online, waiting for a choice on site</span>{% elif e.node_online %}<span class="conn on">Online · {{ e.node_seen_text }}</span>{% else %}<span class="conn off">Offline · last seen {{ e.node_seen_text }}</span>{% endif %}
             {% if e.node_state.unsent %} · <span class="amber">has changes not sent yet</span>{% endif %}</p>
-          <p class="help">Scanning on the hub is off while a node runs the event. People, devices and sites can still be managed here; the node picks the changes up. If the node is gone for good, release the event: the hub's copy (the node's last copy) can then be scanned, and the node is asked what to do if it comes back.</p>
+          <p class="help">Scanning on the ROC is off while a node runs the event. People, devices and sites can still be managed here; the node picks the changes up. If the node is gone for good, release the event: the ROC's copy (the node's last copy) can then be scanned, and the node is asked what to do if it comes back.</p>
         {% else %}
-          <p>Not running on a site node. It can be scanned here, or taken by a node from its Hub link page.</p>
+          <p>Not running on a site node. It can be scanned here, or taken by a node from its ROC link page.</p>
         {% endif %}
       </div>
       {% if e.node_id %}<div class="panel-foot"><form method="post" action="/hub/events/{{ e.id }}/release"><button class="btn danger" data-confirm="Release {{ info.name or e.name }} from {{ e.node_name }}? Anything the node has not sent yet stays on the node until it reconnects.">Release from node</button></form></div>{% endif %}
@@ -45,7 +45,7 @@
         <thead><tr><th>When</th><th>Why</th><th class="num">Revision</th><th></th></tr></thead>
         <tbody>{% for v in versions %}<tr><td class="mono">{{ v.when }}</td><td class="muted">{{ {'beforenode': 'Before a node copy', 'beforeoverwrite': 'Before an overwrite', 'hourly': 'Hourly', 'manual': 'Saved by hand', 'beforerestore': 'Before a restore'}.get(v.reason, v.reason) }}</td><td class="num mono">{{ v.rev }}</td>
           <td class="actions nowrap"><a class="btn sm ghost" href="/hub/events/{{ e.id }}/versions/{{ v.name }}">Download</a>{% if not e.node_id %} <form class="inline-form" method="post" action="/hub/events/{{ e.id }}/versions/{{ v.name }}/restore"><button class="btn sm" data-confirm="Put this copy back? The current copy is kept first.">Restore</button></form>{% endif %}</td></tr>
-        {% else %}<tr><td colspan="4" class="empty">None yet. A copy is kept whenever a node's copy replaces the hub's, and every hour the hub's own copy changed.</td></tr>{% endfor %}</tbody>
+        {% else %}<tr><td colspan="4" class="empty">None yet. A copy is kept whenever a node's copy replaces the ROC's, and every hour the ROC's own copy changed.</td></tr>{% endfor %}</tbody>
       </table></div>
     </div>
 
@@ -58,7 +58,7 @@
 
     <div class="panel">
       <div class="panel-head"><h2>Archive or delete</h2></div>
-      <div class="panel-body"><p class="help">{{ 'Archiving takes it out of the lists; a node can no longer take it.' if not e.archived else 'Archived. Put it back in the list, or delete it.' }} Deleting removes it from the hub and moves its folder to hub/deleted on the server.{% if e.node_id %} {{ e.node_name }} is running it: release it first.{% endif %}</p></div>
+      <div class="panel-body"><p class="help">{{ 'Archiving takes it out of the lists; a node can no longer take it.' if not e.archived else 'Archived. Put it back in the list, or delete it.' }} Deleting removes it from the ROC and moves its folder to hub/deleted on the server.{% if e.node_id %} {{ e.node_name }} is running it: release it first.{% endif %}</p></div>
       <div class="panel-foot">
         <form method="post" action="/hub/events/{{ e.id }}/archive"><input type="hidden" name="archived" value="{{ '0' if e.archived else '1' }}"><button class="btn">{{ 'Back in the list' if e.archived else 'Archive' }}</button></form>
         {% if not e.node_id %}<form class="lead" method="post" action="/hub/events/{{ e.id }}/delete"><button class="btn danger" data-confirm="Delete {{ info.name or e.name }}? Its folder is moved to hub/deleted on the server.">Delete</button></form>{% endif %}

@@ -137,7 +137,7 @@ def test_node_runs_event_and_syncs(hub_server, client, keep_node_data):
     st = node.sync_once()
     assert st.get("pending") and st["pending"]["kind"] == "reconnect", st
     page = client.get("/admin/hub").text
-    assert "Back in touch with the hub" in page and "from this node" in page and "from the hub" in page
+    assert "Back in touch with the ROC" in page and "from this node" in page and "from the ROC" in page
     assert "Back in touch" in client.get("/admin").text   # the banner on every admin page
 
     r = client.post("/admin/hub/decide", data={"choice": "merge"})

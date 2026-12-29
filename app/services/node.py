@@ -90,7 +90,7 @@ def configure(url: str, key: Optional[str]) -> None:
         url = "https://" + url
     parts = urlsplit(url) if url else None
     if parts and (parts.scheme not in ("http", "https") or not parts.hostname):
-        raise ValueError("The hub address looks like https://hub.example.com or https://10.0.0.5:8443")
+        raise ValueError("The ROC address looks like https://hub.example.com or https://10.0.0.5:8443")
     cfg = load_config()
     if cfg.get("hub_url") != url:
         cfg.pop("hub_pin", None)
@@ -98,7 +98,7 @@ def configure(url: str, key: Optional[str]) -> None:
     if key:
         key = key.strip()
         if not key.startswith("rdrn_"):
-            raise ValueError("That is not a node key. Keys start with rdrn_ and are made on the hub, under Nodes.")
+            raise ValueError("That is not a node key. Keys start with rdrn_ and are made on the ROC, under Nodes.")
         cfg["hub_key"] = key
     save_config(cfg)
 
@@ -140,7 +140,7 @@ def call(method: str, path: str, body: Optional[bytes] = None, ctype: str = "app
     cfg = load_config()
     url, key, pin = (cfg.get("hub_url") or "").rstrip("/"), cfg.get("hub_key") or "", cfg.get("hub_pin") or ""
     if not url or not key:
-        raise HubError("Not linked to a hub")
+        raise HubError("Not linked to the ROC")
     parts = urlsplit(url)
     host, port = parts.hostname, parts.port
     base = parts.path.rstrip("/")
@@ -157,11 +157,11 @@ def call(method: str, path: str, body: Optional[bytes] = None, ctype: str = "app
                 conn.connect()
             except ssl.SSLCertVerificationError as e:
                 fp = _peer_fingerprint(host, port or 443)
-                raise HubError("The hub's certificate is not trusted by this computer", fingerprint=fp) from e
+                raise HubError("The ROC's certificate is not trusted by this computer", fingerprint=fp) from e
             der = conn.sock.getpeercert(binary_form=True)
             if pin and _fingerprint(der) != pin:
                 conn.close()
-                raise HubError("The hub's certificate changed since it was trusted. Check it, then trust it again.", fingerprint=_fingerprint(der))
+                raise HubError("The ROC's certificate changed since it was trusted. Check it, then trust it again.", fingerprint=_fingerprint(der))
         else:
             conn = http.client.HTTPConnection(host, port or 80, timeout=timeout)
         headers = {"Authorization": f"Bearer {key}", "User-Agent": f"RDR-node/{__version__}", "Accept": "application/json"}
@@ -171,13 +171,13 @@ def call(method: str, path: str, body: Optional[bytes] = None, ctype: str = "app
         resp = conn.getresponse()
         data = resp.read(MAX_REPLY + 1)   # never more than an event file can be
         if len(data) > MAX_REPLY:
-            raise HubError("The hub sent more than an event file can hold")
+            raise HubError("The ROC sent more than an event file can hold")
         hdrs = {k.lower(): v for k, v in resp.getheaders()}
         conn.close()
     except HubError:
         raise
     except (OSError, http.client.HTTPException) as e:
-        raise HubError(f"Could not reach the hub: {e}") from e
+        raise HubError(f"Could not reach the ROC: {e}") from e
     if resp.status >= 400:
         try:
             detail = json.loads(data).get("detail") or ""
@@ -187,7 +187,7 @@ def call(method: str, path: str, body: Optional[bytes] = None, ctype: str = "app
             parsed = json.loads(data)
         except ValueError:
             parsed = None
-        raise HubError(detail or f"The hub answered {resp.status}", status=resp.status, body=parsed)
+        raise HubError(detail or f"The ROC answered {resp.status}", status=resp.status, body=parsed)
     return resp.status, hdrs, data
 
 
@@ -340,7 +340,7 @@ def _follow_assignment(assigned: Optional[int], st: dict) -> Optional[dict]:
     kind = (st.get("pending") or {}).get("kind")
     if kind in ("reconnect", "released"):
         # a choice is waiting on this node: never decide that for the admin
-        return _update(assigned=assigned, last_error="The hub gave this node another event. Make the choice below first.")
+        return _update(assigned=assigned, last_error="The ROC gave this node another event. Make the choice below first.")
     try:
         if current is not None and kind != "gone":
             hand_back()
@@ -353,7 +353,7 @@ def _follow_assignment(assigned: Optional[int], st: dict) -> Optional[dict]:
         r = take_event(assigned)
         return _update(assigned=assigned, last_error="", last_switch=f"{_now()} {r.get('event') or ''}".strip())
     except HubError as e:
-        return _update(assigned=assigned, last_error=f"Could not switch to the hub's event: {e}", last_try=_now())
+        return _update(assigned=assigned, last_error=f"Could not switch to the ROC's event: {e}", last_try=_now())
 
 
 def sync_once(manual: bool = False) -> dict:
@@ -470,7 +470,7 @@ def preview_plan(hub_copy: Path) -> dict:
 
 def _conflict_text(c: dict) -> str:
     if c["kind"] == "both":
-        return f"{c['key']}: {c['field']} was {merge.fmt(c['hub'])} on the hub, {merge.fmt(c['node'])} here. Kept {merge.fmt(c['node'])}."
+        return f"{c['key']}: {c['field']} was {merge.fmt(c['hub'])} on the ROC, {merge.fmt(c['node'])} here. Kept {merge.fmt(c['node'])}."
     return f"{c['key']}: {c['detail']}"
 
 
@@ -496,7 +496,7 @@ def decide(choice: str) -> str:
         st = state()
         if st.get("released") or (st.get("pending") or {}).get("kind") in ("released", "gone"):
             if (st.get("pending") or {}).get("kind") == "gone":
-                raise HubError("The hub no longer has this event. Hand it back or unlink to keep working alone.")
+                raise HubError("The ROC no longer has this event. Hand it back or unlink to keep working alone.")
             _json("POST", f"/hub/api/events/{eid}/take")   # take it back first; refused while another node has it
         if choice == "merge":
             _update(pending=None, released=False)
@@ -504,7 +504,7 @@ def decide(choice: str) -> str:
             out = f"Merged. {len(p['conflicts'])} conflicts, this node's values kept." if p["conflicts"] else "Merged."
         elif choice == "overwrite":
             _push(eid, st.get("base_rev", 0), force=True)
-            out = "The hub now has this node's copy. Its previous copy was kept on the hub."
+            out = "The ROC now has this node's copy. Its previous copy was kept on the ROC."
         elif choice == "pull":
             tmp = NODE_DIR / "incoming.db"
             try:
@@ -514,7 +514,7 @@ def decide(choice: str) -> str:
                 _set_base(tmp, rev)
             finally:
                 _cleanup(tmp)
-            out = "This node now has the hub's copy. Its previous data was kept as a snapshot under Backup."
+            out = "This node now has the ROC's copy. Its previous data was kept as a snapshot under Backup."
         else:
             raise ValueError("Choose merge, overwrite or pull")
         _update(pending=None, released=False, last_error="", last_ok=time.time(), offline_since=None, last_decision=f"{_now()} {choice}")

@@ -1,9 +1,9 @@
 {% extends "admin/base_admin.html" %}
-{% block title %}Hub{% endblock %}
+{% block title %}The ROC{% endblock %}
 {% block admin %}
 <section class="hero{% if banner %} has-photo{% endif %}">
   <div>
-    <div class="eyebrow">RDR Hub</div>
+    <div class="eyebrow">The ROC</div>
     <h1>Every event, every site</h1>
     <div class="sub">Each event, its sites and the site node running it.</div>
     <div class="row"><a class="btn primary" href="/hub/events/new">New event</a><a class="btn" href="/hub/reports">All events</a></div>
@@ -25,7 +25,7 @@
     <tr data-event="{{ e.id }}">
       <td><a href="/hub/events/{{ e.id }}"><b>{{ e.info.name or e.name }}</b></a>{% if e.info.show_name %}<div class="muted sm">{{ e.info.show_name }}</div>{% endif %}</td>
       <td>{{ e.info.sites | map(attribute='name') | join(', ') }}</td>
-      <td>{{ e.node_name or 'The hub' }}</td>
+      <td>{{ e.node_name or 'The ROC' }}</td>
       <td data-conn>{% if e.node_id %}{% if e.node_state.pending %}<span class="conn wait">Waiting for a choice on site</span>{% elif e.node_online %}<span class="conn on">Online · {{ e.node_seen_text }}</span>{% else %}<span class="conn off">Offline · {{ e.node_seen_text }}</span>{% endif %}{% else %}<span class="muted">Not on a node</span>{% endif %}</td>
       <td class="num red" data-out>{{ c.out or 0 }}</td><td class="num green" data-in>{{ c['in'] or 0 }}</td><td class="num amber" data-bad>{{ (c.damaged or 0) + (c.lost or 0) or '' }}</td>
       <td class="mono muted" data-scan>{{ e.info.last_scan or '' }}</td>
@@ -80,7 +80,7 @@
         set(row.querySelector('[data-conn]'), `<span class="conn ${n.online ? 'on' : 'off'}">${n.online ? 'Online' : 'Offline'} · ${esc(n.seen)}</span>`);
       }
       set(document.getElementById('nodesOnline'), `${on} online`);
-    } catch (e) { /* hub busy: try again next time */ }
+    } catch (e) { /* ROC busy: try again next time */ }
   }
   setInterval(tick, 10000);
 })();

@@ -88,7 +88,7 @@ def setup() -> None:
                 con.execute("ALTER TABLE hub_nodes ADD COLUMN assigned_event_id INTEGER")
                 # a node already running an event keeps it, now as its assignment
                 con.execute("UPDATE hub_nodes SET assigned_event_id = (SELECT MIN(e.id) FROM hub_events e WHERE e.node_id = hub_nodes.id)")
-            con.execute("UPDATE event SET name = 'RDR Hub' WHERE id = 1 AND name = 'New Event'")
+            con.execute("UPDATE event SET name = 'The ROC' WHERE id = 1 AND name = 'New Event'")
     finally:
         con.close()
     set_machine_db(HUB_DB)
@@ -487,17 +487,17 @@ def take(eid: int, node: dict) -> None:
             if row is None:
                 raise KeyError(eid)
             if row["archived"]:
-                raise ValueError("That event is archived on the hub")
+                raise ValueError("That event is archived on the ROC")
             if row["node_id"] and row["node_id"] != node["id"]:
                 other = con.execute("SELECT name FROM hub_nodes WHERE id = ?", (row["node_id"],)).fetchone()
-                raise PermissionError(f"{other['name'] if other else 'Another node'} is running this event. Release it on the hub first.")
+                raise PermissionError(f"{other['name'] if other else 'Another node'} is running this event. Release it on the ROC first.")
             mine = con.execute("SELECT assigned_event_id FROM hub_nodes WHERE id = ?", (node["id"],)).fetchone()
             assigned = mine["assigned_event_id"] if mine else None
             if assigned is not None and assigned != eid:
-                raise PermissionError("The hub has given this node a different event. Change it on the hub under Site nodes.")
+                raise PermissionError("The ROC has given this node a different event. Change it on the ROC under Site nodes.")
             other = con.execute("SELECT name FROM hub_nodes WHERE assigned_event_id = ? AND id != ? AND revoked = 0", (eid, node["id"])).fetchone()
             if other:
-                raise PermissionError(f"The hub has given this event to {other['name']}.")
+                raise PermissionError(f"The ROC has given this event to {other['name']}.")
             con.execute("UPDATE hub_events SET node_id = ?, taken_at = ?, updated_at = ? WHERE id = ?", (node["id"], now_iso(), now_iso(), eid))
             if assigned is None:   # picked on the node itself: from now on it is this node's assignment
                 con.execute("UPDATE hub_nodes SET assigned_event_id = ? WHERE id = ?", (eid, node["id"]))
@@ -573,16 +573,16 @@ def upload(eid: int, node: dict, blob: bytes, base_rev: int, force: bool = False
         if e is None:
             raise KeyError(eid)
         if e["node_id"] != node["id"]:
-            raise PermissionError("This node is not running that event on the hub")
+            raise PermissionError("This node is not running that event on the ROC")
         current = _sync_rev(eid)
         if current != base_rev and not force:
-            raise RuntimeError(f"The hub's copy changed (revision {current}, the node's base is {base_rev})")
+            raise RuntimeError(f"The ROC's copy changed (revision {current}, the node's base is {base_rev})")
         tmp = event_dir(eid) / "incoming.db"
         try:
             manifest = eventfile.unpack(blob, tmp)
             save_version(eid, "beforenode" if not force else "beforeoverwrite")
             if not force and _sync_rev(eid) != current:   # an edit on the hub landed meanwhile: it must not be lost
-                raise RuntimeError("The hub's copy changed while the node's copy arrived")
+                raise RuntimeError("The ROC's copy changed while the node's copy arrived")
             eventfile.replace_live(event_db_path(eid), tmp, event_dir(eid) / "uploads", manifest.get("logo"))
         finally:
             tmp.unlink(missing_ok=True)
