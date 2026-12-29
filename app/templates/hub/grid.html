@@ -6,10 +6,10 @@
   .pgm-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(var(--tile, 340px), 1fr)); }
   .pgm-grid[data-size="s"] { --tile: 250px; }
   .pgm-grid[data-size="l"] { --tile: 520px; }
-  .tile { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+  .tile { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
   .tile .screen { position: relative; aspect-ratio: 16 / 9; background: #000; cursor: zoom-in; }
   .tile .screen video, .tile .screen iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: contain; background: #000; }
-  .tile .screen .tag { position: absolute; top: 8px; left: 8px; z-index: 2; background: var(--red); color: #fff; font-size: 10px; font-weight: 700; letter-spacing: .06em; padding: 2px 6px; border-radius: 3px; }
+  .tile .screen .tag { position: absolute; top: 8px; left: 8px; z-index: 2; background: var(--red); color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .06em; padding: 2px 6px; border-radius: 3px; }
   .tile .screen .msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px; color: var(--muted); font-size: 13px; z-index: 1; }
   .tile .screen.playing .msg { display: none; }
   .tile .body { padding: 10px 12px 12px; display: grid; gap: 8px; }
@@ -18,10 +18,10 @@
   .tile .title a { font-size: 12px; white-space: nowrap; }
   .tile .where { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; min-width: 0; }
   .tile .nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-  .tile .nums div { background: var(--panel-2); border-radius: var(--radius); padding: 6px 8px; }
-  .tile .nums span { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
-  .tile .nums strong { font-family: var(--mono); font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .tile .scan { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+  .tile .nums div { background: var(--panel-2); border-radius: var(--radius); padding: 6px 8px; display: flex; flex-direction: column; justify-content: space-between; }
+  .tile .nums span { display: block; font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .tile .nums strong { font-family: var(--mono); font-size: 22px; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .tile .scan { font-size: 12px; color: var(--muted); font-family: var(--mono); }
 </style>
 
 <div class="page-head"><div><h1>Grid</h1><div class="sub">Every site's PGM and its devices out and in, at a glance. Click a picture for full screen.</div></div>
