@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import socket
 import sys
+from datetime import datetime
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -22,6 +23,21 @@ templates.env.globals["version"] = __version__
 templates.env.globals["on_windows"] = sys.platform.startswith("win")
 templates.env.globals["ACTION_LABELS"] = ACTION_LABELS
 templates.env.filters["barcode"] = barcode.svg
+
+
+def _when(ts: str | None) -> str:
+    """'2026-12-29 14:17:06' as '14:17' today, '29 Dec 14:17' this year, else '29 Dec 2025'."""
+    try:
+        t = datetime.fromisoformat(str(ts))
+    except ValueError:
+        return ts or ""
+    now = datetime.now()
+    if t.date() == now.date():
+        return t.strftime("%H:%M")
+    return f"{t.day} {t:%b %H:%M}" if t.year == now.year else f"{t.day} {t:%b %Y}"
+
+
+templates.env.filters["when"] = _when
 
 
 def lan_addresses() -> list[str]:
@@ -84,7 +100,15 @@ def base_context(request: Request) -> dict:
         "msg": request.query_params.get("msg"),
         "err": request.query_params.get("err"),
         "config": {k: v for k, v in load_config().items() if k not in PRIVATE_CONFIG},
+        "banner": banner_url(),
     }
+
+
+def banner_url() -> str | None:
+    """The banner photo an admin uploaded in Settings, shown in the page headers and on the idle mirror."""
+    for p in UPLOAD_DIR.glob("banner.*"):
+        return f"/uploads/{p.name}?v={int(p.stat().st_mtime)}"
+    return None
 
 
 def _hub_link() -> dict | None:
@@ -145,7 +169,7 @@ def create_app() -> FastAPI:
         from fastapi import HTTPException
         from fastapi.responses import FileResponse
         from .db import current_db_path
-        folder = UPLOAD_DIR if not is_hub() else current_db_path().parent / "uploads"
+        folder = UPLOAD_DIR if not is_hub() or name.startswith("banner.") else current_db_path().parent / "uploads"   # one banner photo for the whole machine
         p = (folder / name).resolve()
         if p.parent != folder.resolve() or not p.is_file():
             raise HTTPException(404, "Not found")

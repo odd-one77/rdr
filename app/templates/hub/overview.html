@@ -1,15 +1,21 @@
 {% extends "admin/base_admin.html" %}
 {% block title %}Hub{% endblock %}
 {% block admin %}
-<div class="page-head"><div><h1>Hub</h1><div class="sub">Every event, its sites and the site node running it.</div></div>
-  <div class="row"><a class="btn" href="/hub/reports">All events</a><a class="btn primary" href="/hub/events/new">New event</a></div></div>
-
-<div class="grid cols-4 mb">
-  <div class="panel stat"><div class="label">Events</div><div class="value">{{ events | length }}</div><div class="sub">{{ events | selectattr('node_id') | list | length }} running on site</div></div>
-  <div class="panel stat"><div class="label">Site nodes</div><div class="value">{{ nodes | rejectattr('revoked') | list | length }}</div><div class="sub" id="nodesOnline">{{ nodes | selectattr('online') | list | length }} online</div></div>
-  <div class="panel stat"><div class="label">Devices out</div><div class="value">{{ totals.out }}</div><div class="sub">{{ totals['in'] }} in, across all events</div></div>
-  <div class="panel stat"><div class="label">Damaged or lost</div><div class="value">{{ totals.damaged + totals.lost }}</div><div class="sub">{{ totals.damaged }} damaged · {{ totals.lost }} lost</div></div>
-</div>
+<section class="hero{% if banner %} has-photo{% endif %}">
+  <div>
+    <div class="eyebrow">RDR Hub</div>
+    <h1>Every event, every site</h1>
+    <div class="sub">Each event, its sites and the site node running it.</div>
+    <div class="row"><a class="btn primary" href="/hub/events/new">New event</a><a class="btn" href="/hub/reports">All events</a></div>
+  </div>
+  {% if banner %}<img class="hero-photo" src="{{ banner }}" alt="">{% endif %}
+    <div class="figures">
+  <div class="stat"><div class="label">Events</div><div class="value">{{ events | length }}</div><div class="sub">{{ events | selectattr('node_id') | list | length }} running on site</div></div>
+  <div class="stat"><div class="label">Site nodes</div><div class="value">{{ nodes | rejectattr('revoked') | list | length }}</div><div class="sub" id="nodesOnline">{{ nodes | selectattr('online') | list | length }} online</div></div>
+  <div class="stat"><div class="label">Devices out</div><div class="value">{{ totals.out }}</div><div class="sub">{{ totals['in'] }} in, across all events</div></div>
+  <div class="stat"><div class="label">Damaged or lost</div><div class="value">{{ totals.damaged + totals.lost }}</div><div class="sub">{{ totals.damaged }} damaged · {{ totals.lost }} lost</div></div>
+    </div>
+</section>
 
 <div class="panel mb">
   <div class="panel-head"><h2>Events · {{ events | length }}</h2></div>

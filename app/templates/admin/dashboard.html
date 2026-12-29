@@ -1,14 +1,23 @@
 {% extends "admin/base_admin.html" %}
 {% block title %}Dashboard{% endblock %}
 {% block admin %}
-<div class="page-head"><h1>Dashboard</h1><div class="row"><a class="btn" href="/admin/transactions?format=csv">Export all transactions</a></div></div>
+
 {% for a in aways %}<div class="panel flag mb"><div class="panel-body row wrap"><div class="grow"><b>{{ a.site_name }}</b> is away: {{ a.label }}{% if a.note %} · {{ a.note }}{% endif %} <span class="muted">· locked by {{ a.tech_name or 'a tech' }} since {{ a.since[11:16] }}</span></div><form method="post" action="/admin/away/clear/{{ a.site_id }}"><button class="btn sm">Reopen desk</button></form></div></div>{% endfor %}
-<div class="grid cols-4 mb">
-  <div class="panel stat"><div class="label">Devices</div><div class="value">{{ counts.devices }}</div><div class="sub"><span class="green">{{ overall.totals.n_in }} in</span> · <span class="red">{{ overall.totals.n_out }} out</span>{% if overall.totals.n_lost + overall.totals.n_damaged %} · <span class="amber">{{ overall.totals.n_lost + overall.totals.n_damaged }} lost/damaged</span>{% endif %}</div></div>
-  <div class="panel stat"><div class="label">People</div><div class="value">{{ counts.people }}</div><div class="sub">{{ counts.holders }} with devices signed out</div></div>
-  <div class="panel stat"><div class="label">Bolero IDs</div><div class="value">{{ counts.bolero }}</div><div class="sub">People with an ID set</div></div>
-  <div class="panel stat"><div class="label">Sites</div><div class="value">{{ per_site | length }}</div><div class="sub">{{ sites | map(attribute='name') | join(', ') }}</div></div>
-</div>
+<section class="hero{% if banner %} has-photo{% endif %}">
+  <div>
+    <div class="eyebrow">Dashboard</div>
+    <h1>{{ event.name or 'No event yet' }}</h1>
+    {% if event.show_name %}<div class="sub">{{ event.show_name }}</div>{% endif %}
+    <div class="row"><a class="btn" href="/admin/transactions?format=csv">Export all transactions</a></div>
+  </div>
+  {% if banner %}<img class="hero-photo" src="{{ banner }}" alt="">{% endif %}
+    <div class="figures">
+  <div class="stat"><div class="label">Devices</div><div class="value">{{ counts.devices }}</div><div class="sub"><span class="green">{{ overall.totals.n_in }} in</span> · <span class="red">{{ overall.totals.n_out }} out</span>{% if overall.totals.n_lost + overall.totals.n_damaged %} · <span class="amber">{{ overall.totals.n_lost + overall.totals.n_damaged }} lost/damaged</span>{% endif %}</div></div>
+  <div class="stat"><div class="label">People</div><div class="value">{{ counts.people }}</div><div class="sub">{{ counts.holders }} with devices signed out</div></div>
+  <div class="stat"><div class="label">Bolero IDs</div><div class="value">{{ counts.bolero }}</div><div class="sub">People with an ID set</div></div>
+  <div class="stat"><div class="label">Sites</div><div class="value">{{ per_site | length }}</div><div class="sub">{{ sites | map(attribute='name') | join(', ') }}</div></div>
+    </div>
+</section>
 <div class="grid cols-2 top">
   <div class="panel">
     <div class="panel-head"><h2>Inventory by type · all sites</h2></div>
@@ -31,7 +40,7 @@
   <div class="panel-head"><h2>Recent activity</h2><a class="btn sm ghost" href="/admin/transactions">All transactions</a></div>
   <div class="table-wrap"><table>
     <tr><th>Time</th><th>Action</th><th>Device</th><th>Person</th><th>Tech / site</th><th>Note</th></tr>
-    {% for x in recent %}<tr><td class="mono nowrap">{{ x.ts }}</td><td>{{ ACTION_LABELS.get(x.action, x.action) }}</td><td>{% if x.device_id %}<a href="/admin/devices/{{ x.device_id }}">{{ x.label or x.si }}</a> <span class="si">{{ x.si }}</span>{% endif %}</td><td>{% if x.person_id %}<a href="/admin/people/{{ x.person_id }}">{{ x.person_name }}</a>{% endif %}</td><td class="muted">{{ x.tech_name or '' }}{% if x.site_name %} · {{ x.site_name }}{% endif %}</td><td class="muted">{{ x.reason }}{% if x.reason and x.note %} · {% endif %}{{ x.note }}</td></tr>{% endfor %}
+    {% for x in recent %}<tr><td class="mono nowrap" title="{{ x.ts }}">{{ x.ts | when }}</td><td>{{ ACTION_LABELS.get(x.action, x.action) }}</td><td>{% if x.device_id %}<a href="/admin/devices/{{ x.device_id }}">{{ x.label or x.si }}</a> <span class="si">{{ x.si }}</span>{% endif %}</td><td>{% if x.person_id %}<a href="/admin/people/{{ x.person_id }}">{{ x.person_name }}</a>{% endif %}</td><td class="muted">{{ x.tech_name or '' }}{% if x.site_name %} · {{ x.site_name }}{% endif %}</td><td class="muted">{{ x.reason }}{% if x.reason and x.note %} · {% endif %}{{ x.note }}</td></tr>{% endfor %}
   </table></div>
 </div>
 {% endblock %}

@@ -865,13 +865,32 @@ def settings_mirror(mirror_title: str = Form(""), mirror_prompt: str = Form(""),
         set_setting(db, "mirror_title", mirror_title.strip() or None)
         set_setting(db, "mirror_prompt", mirror_prompt.strip() or None)
         set_setting(db, "mirror_sayings", "\n".join(ln.strip() for ln in mirror_sayings.splitlines() if ln.strip()) or None)
-    return _redirect("/admin/settings#mirror", msg="Mirror screen saved")
+    return _redirect("/admin/settings#screens", msg="Mirror saved")
+
+
+@router.post("/settings/banner", dependencies=[Depends(require_admin)])
+def settings_banner(photo: UploadFile | None = File(None), remove: str = Form("")):
+    if remove:
+        for old in UPLOAD_DIR.glob("banner.*"):
+            old.unlink(missing_ok=True)
+        return _redirect("/admin/settings#screens", msg="Banner photo removed")
+    if photo is None or not photo.filename:
+        return _redirect("/admin/settings#screens", err="Choose a photo first")
+    ext = Path(photo.filename).suffix.lower()
+    if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+        return _redirect("/admin/settings#screens", err="The photo must be JPG, PNG or WEBP")
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    for old in UPLOAD_DIR.glob("banner.*"):
+        old.unlink(missing_ok=True)
+    with (UPLOAD_DIR / f"banner{ext}").open("wb") as fh:
+        shutil.copyfileobj(photo.file, fh)
+    return _redirect("/admin/settings#screens", msg="Banner photo saved")
 
 
 @router.get("/settings/capture-devices", dependencies=[Depends(require_admin)])
 def settings_capture_devices(request: Request):
     """List DirectShow / DeckLink inputs ffmpeg can see, for the PGM feed setting."""
-    return _redirect("/admin/settings?devices=1#mirror")
+    return _redirect("/admin/settings?devices=1#screens")
 
 
 @router.post("/settings/github", dependencies=[Depends(require_admin)])
@@ -899,7 +918,7 @@ def settings_reset(confirm: str = Form(""), keep_password: str = Form("")):
     with get_db() as db:
         pw = db.execute("SELECT value FROM settings WHERE key = 'admin_password_hash'").fetchone()
     reset_db()
-    for f in UPLOAD_DIR.glob("event-logo.*"):
+    for f in [*UPLOAD_DIR.glob("event-logo.*"), *UPLOAD_DIR.glob("banner.*")]:
         f.unlink(missing_ok=True)
     if keep_password and pw:
         with get_db() as db:

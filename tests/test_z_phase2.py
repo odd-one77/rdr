@@ -780,3 +780,15 @@ Barcode:
     client.post("/api/signin", json={"device_ids": [adapter["id"], radio["id"]]})
     for d in (adapter, radio):
         client.post(f"/admin/devices/{d['id']}", data={"action": "delete"})
+
+
+def test_banner_photo_upload_shows_and_removes(client):
+    client.post("/admin/login", data={"password": "test1234"})
+    bad = client.post("/admin/settings/banner", files={"photo": ("x.svg", b"<svg/>", "image/svg+xml")})
+    assert "err=" in bad.headers["location"]
+    client.post("/admin/settings/banner", files={"photo": ("stage.jpg", b"\xff\xd8\xff fake jpeg", "image/jpeg")})
+    page = client.get("/admin").text
+    assert 'class="hero-photo" src="/uploads/banner.jpg?v=' in page
+    assert client.get("/uploads/banner.jpg").content.startswith(b"\xff\xd8")
+    client.post("/admin/settings/banner", data={"remove": "1"})
+    assert "hero-photo" not in client.get("/admin").text

@@ -33,7 +33,7 @@
 {% if person %}
 <div class="panel mt"><div class="panel-head"><h2>History</h2></div>
   <div class="table-wrap"><table><tr><th>Time</th><th>Action</th><th>Device</th><th>Tech / site</th><th>Reason / note</th></tr>
-  {% for x in history %}<tr><td class="mono nowrap">{{ x.ts }}</td><td>{{ ACTION_LABELS.get(x.action, x.action) }}</td><td>{% if x.device_id %}<a href="/admin/devices/{{ x.device_id }}">{{ x.label or x.si }}</a> <span class="si">{{ x.si }}</span>{% endif %}{% if x.related_si %} <span class="muted">with {{ x.related_label or x.related_si }}</span>{% endif %}</td><td class="muted">{{ x.tech_name or '' }}{% if x.site_name %} · {{ x.site_name }}{% endif %}</td><td class="muted">{{ x.reason }}{% if x.reason and x.note %} · {% endif %}{{ x.note }}</td></tr>{% endfor %}
+  {% for x in history %}<tr><td class="mono nowrap" title="{{ x.ts }}">{{ x.ts | when }}</td><td>{{ ACTION_LABELS.get(x.action, x.action) }}</td><td>{% if x.device_id %}<a href="/admin/devices/{{ x.device_id }}">{{ x.label or x.si }}</a> <span class="si">{{ x.si }}</span>{% endif %}{% if x.related_si %} <span class="muted">with {{ x.related_label or x.related_si }}</span>{% endif %}</td><td class="muted">{{ x.tech_name or '' }}{% if x.site_name %} · {{ x.site_name }}{% endif %}</td><td class="muted">{{ x.reason }}{% if x.reason and x.note %} · {% endif %}{{ x.note }}</td></tr>{% endfor %}
   {% if not history %}<tr><td colspan="5" class="empty">No history yet.</td></tr>{% endif %}</table></div></div>
 {% endif %}
 {% endblock %}

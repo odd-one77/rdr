@@ -4,10 +4,10 @@
 <div class="start">
   <img class="logo" src="/static/img/riedel.png" alt="Riedel">
   {% if event.logo_path %}<img class="event-logo" src="{{ event.logo_path }}" alt="">{% endif %}
-  <div class="center">
-    <h1>{{ event.name }}</h1>
-    {% if event.show_name %}<div class="muted">{{ event.show_name }}</div>{% endif %}
-  </div>
+  <section class="hero red{% if banner %} has-photo{% endif %}">
+    <div><div class="eyebrow">Radio Distribution Room</div><h1>{{ event.name }}</h1>{% if event.show_name %}<div class="sub">{{ event.show_name }}</div>{% endif %}</div>
+    {% if banner %}<img class="hero-photo" src="{{ banner }}" alt="">{% endif %}
+  </section>
   <form class="panel card" method="post" action="/start" id="startForm" autocomplete="off">
     <div class="panel-head"><h2>Who is on the counter?</h2><div class="row">{% if hub_mode %}<a class="btn sm ghost" href="/hub/pick">Change event</a>{% endif %}<a class="btn sm ghost" href="/admin/login">Admin</a></div></div>
     <div class="panel-body stack lg">

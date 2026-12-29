@@ -11,7 +11,7 @@
 </form>
 <div class="panel"><div class="table-wrap full"><table>
   <tr><th>Time</th><th>Action</th><th>Device</th><th>Person</th><th>Tech</th><th>Site</th><th>Reason / note</th></tr>
-  {% for x in rows %}<tr><td class="mono nowrap">{{ x.ts }}</td><td class="nowrap">{{ ACTION_LABELS.get(x.action, x.action) }}</td>
+  {% for x in rows %}<tr><td class="mono nowrap" title="{{ x.ts }}">{{ x.ts | when }}</td><td class="nowrap">{{ ACTION_LABELS.get(x.action, x.action) }}</td>
     <td>{% if x.device_id %}<a href="/admin/devices/{{ x.device_id }}">{{ x.label or x.si }}</a> <span class="si">{{ x.si }}</span>{% endif %}{% if x.related_si %} <span class="muted">with {{ x.related_label or x.related_si }}</span>{% endif %}</td>
     <td>{% if x.person_id %}<a href="/admin/people/{{ x.person_id }}">{{ x.person_name }}</a>{% endif %}</td><td class="muted nowrap">{{ x.tech_name or '' }}</td><td class="muted nowrap">{{ x.site_name or '' }}</td><td class="muted">{{ x.reason }}{% if x.reason and x.note %} · {% endif %}{{ x.note }}</td></tr>{% endfor %}
   {% if not rows %}<tr><td colspan="7" class="empty">No transactions match.</td></tr>{% endif %}

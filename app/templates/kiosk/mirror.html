@@ -15,6 +15,7 @@
       <div class="idle"><div class="k">{{ mirror_site.name }}</div><div class="big">Welcome to RDR</div><div class="sub">Please give your name and role to the technician</div></div>
     </div>
     <div id="feedArea" class="video-wrap{% if feed.kind == 'unknown' %} hidden{% endif %}"></div>
+    {% if banner %}<img class="idle-photo" src="{{ banner }}" alt="">{% endif %}
   </div>
   <div class="mirror-foot"><span class="live" id="siteName">{{ mirror_site.name }}</span><span id="mclock"></span></div>
 </div>

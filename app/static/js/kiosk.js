@@ -32,8 +32,8 @@
     return out.join(' ');
   }
   const ACTIONS = {
-    out: 'OUT', in: 'IN', in_noop: 'Scan (already in)', out_noop: 'Scan (already out)', out_reassign: 'OUT (reassigned)',
-    swap_out: 'Swap returned', swap_in: 'Swap issued', lost: 'LOST', damaged: 'DAMAGED', restored: 'Restored',
+    out: 'Out', in: 'In', in_noop: 'Scan (already in)', out_noop: 'Scan (already out)', out_reassign: 'Out (reassigned)',
+    swap_out: 'Swap returned', swap_in: 'Swap issued', lost: 'Lost', damaged: 'Damaged', restored: 'Restored',
     created: 'Created', imported: 'Imported', assigned: 'Reserved', unassigned: 'Unreserved', transfer: 'Transfer',
   };
 
