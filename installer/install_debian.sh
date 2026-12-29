@@ -16,10 +16,12 @@
 #         the hub on a public name: Caddy fetches a Let's Encrypt certificate, so iPhones can
 #         scan against it with nothing to install. Ports 80 and 443 must reach this machine.
 #     bash installer/install_debian.sh --hub
+#         the hub on plain HTTP, port 8080: put your own reverse proxy in front for HTTPS.
+#     RDR_HTTPS=1 bash installer/install_debian.sh --hub
 #         the hub over the site to site VPN: RDR's own certificate on port 8443. Site nodes
 #         trust it by its fingerprint; phones install it once from /trust.
 # The same works with RDR_ROLE=hub and RDR_DOMAIN=hub.example.com in the environment, which is how
-# get_debian.sh passes them on.
+# get_debian.sh passes them on. An upgrade never makes a certificate unless RDR_HTTPS=1 is given.
 set -euo pipefail
 # "su" without a login shell leaves the admin tools off the PATH on Debian.
 export PATH="/usr/local/sbin:/usr/sbin:/sbin:$PATH"
@@ -42,6 +44,7 @@ case "$MEM_MAX" in
     *) echo "RDR_MEMORY_MAX must be like 1536M, 2G or infinity" >&2; exit 1 ;;
 esac
 DOMAIN="${RDR_DOMAIN:-}"
+OWN_CERT="${RDR_HTTPS:-0}"
 while [ $# -gt 0 ]; do
     case "$1" in
         --hub) ROLE=hub ;;
@@ -118,7 +121,7 @@ as_svc "$APP_DIR/.venv/bin/python" -m pip install -q --disable-pip-version-check
 
 if [ "$ROLE" = hub ]; then
     echo "== Hub settings"
-    runuser -u "$SVC_USER" -- env RDR_DATA_DIR="$DATA_DIR" RDR_ROLE=hub "$APP_DIR/.venv/bin/python" - "$APP_DIR" "$DOMAIN" <<'PY'
+    runuser -u "$SVC_USER" -- env RDR_DATA_DIR="$DATA_DIR" RDR_ROLE=hub "$APP_DIR/.venv/bin/python" - "$APP_DIR" "$DOMAIN" "$OWN_CERT" <<'PY'
 import sys
 sys.path.insert(0, sys.argv[1])
 from app.config import load_config, save_config
@@ -131,8 +134,9 @@ if domain:
     c["public_hosts"] = sorted(set(c.get("public_hosts") or []) | {domain.lower()})
     c["trusted_proxies"] = sorted(set(c.get("trusted_proxies") or []) | {"127.0.0.1", "::1"})
     c["access_scope"] = c.get("access_scope") or "all"
-else:
-    # over the VPN: RDR's own certificate, made for this machine's addresses
+elif sys.argv[3] == "1":
+    # asked for (RDR_HTTPS=1): over the VPN with RDR's own certificate, made for this machine's addresses.
+    # Never by default: a hub behind the owner's own reverse proxy must stay on plain HTTP.
     from app.services import certs
     if not certs.ready():
         certs.issue_server_cert()
@@ -241,9 +245,11 @@ if [ "$ROLE" = hub ]; then
         echo "   Then https://$DOMAIN is the hub's address for site nodes. For phones and Admin from outside, set an"
         echo "   access code and turn remote access on under Settings, Remote access."
         echo "   $DOMAIN must point at this machine, with ports 80 and 443 forwarded to it, for the certificate."
-    else
+    elif [ "$OWN_CERT" = 1 ]; then
         echo "   Site nodes reach the hub at https://${IP:-<this-machine>}:8443 over the VPN and trust its certificate"
         echo "   by the fingerprint shown under Settings, Server."
+    else
+        echo "   Plain HTTP on port $PORT. For HTTPS, point your reverse proxy at http://${IP:-<this-machine>}:$PORT."
     fi
     echo "   Service: systemctl status rdr     Log: journalctl -u rdr -f     Data: $DATA_DIR"
     exit 0

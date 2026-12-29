@@ -139,10 +139,12 @@ curl -fsSL https://raw.githubusercontent.com/odd-one77/rdr/main/installer/get_de
   Encrypt certificate, so iPhones can scan against the hub with nothing to
   install. The domain must point at the container, with ports 80 and 443
   forwarded to it. Ubuntu needs its universe sources for Caddy.
-- Without `RDR_DOMAIN` (site nodes reach the hub over the site to site VPN on
-  the routers), RDR uses its own certificate on port 8443. Site nodes trust it
-  by the fingerprint shown under Settings, Server; phones install it once from
-  `/trust`.
+- Without `RDR_DOMAIN` the hub runs plain HTTP on port 8080, for your own
+  reverse proxy to put HTTPS in front. No certificate is made.
+- With `RDR_HTTPS=1` and no domain (site nodes reach the hub over the site to
+  site VPN on the routers), RDR makes its own certificate on port 8443. Site
+  nodes trust it by the fingerprint shown under Settings, Server; phones
+  install it once from `/trust`.
 
 Set the admin password from the local network first. For phones and Admin from
 outside, set an access code and turn remote access on under Settings, Remote
