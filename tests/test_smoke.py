@@ -122,15 +122,6 @@ def test_swap_and_flag(client):
     assert r.status_code == 303
 
 
-def test_assignments(client):
-    pid = client.get("/api/people/search?q=priya").json()["results"][0]["id"]
-    r = client.post("/admin/assignments", data={"si": "SI-BOL-1002", "person_id": pid, "note": "plan"})
-    assert r.status_code == 303 and "msg=" in r.headers["location"]
-    pre = client.get(f"/api/people/{pid}").json()["assignments"]
-    assert [a["si"] for a in pre] == ["SI-BOL-1002"]
-    assert "SI-BOL-1002" in client.get("/admin/assignments").text
-
-
 def _xlsx(headers, rows):
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -197,7 +188,7 @@ def test_import_devices_descriptions(client):
 
 
 def test_admin_pages_render(client):
-    for path in ("/admin", "/admin/event", "/admin/types", "/admin/people", "/admin/devices", "/admin/assignments",
+    for path in ("/admin", "/admin/event", "/admin/types", "/admin/people", "/admin/devices",
                  "/admin/transactions", "/admin/import", "/admin/settings", "/admin/people/1", "/admin/devices/1",
                  "/admin/people/1/report", "/mirror", "/start", "/"):
         r = client.get(path)

@@ -300,8 +300,7 @@ def people_page(request: Request, q: str = "", holding: str = ""):
             where += " AND held > 0"
         rows = db.execute(
             f"""SELECT * FROM (
-                  SELECT p.*, (SELECT COUNT(*) FROM devices d WHERE d.holder_id = p.id) AS held,
-                         (SELECT COUNT(*) FROM assignments a WHERE a.person_id = p.id) AS assigned
+                  SELECT p.*, (SELECT COUNT(*) FROM devices d WHERE d.holder_id = p.id) AS held
                   FROM people p) p {where} ORDER BY p.name LIMIT 500""",
             params,
         ).fetchall()
@@ -330,9 +329,8 @@ def person_page(request: Request, person_id: int):
         if p is None:
             raise HTTPException(404)
         holdings = inventory.person_holdings(db, person_id)
-        assignments = inventory.person_assignments(db, person_id)
         history = inventory.transactions(db, limit=200, person_id=person_id)
-    return render(request, "admin/person_form.html", person=p, holdings=holdings, assignments=assignments, history=history, active="people")
+    return render(request, "admin/person_form.html", person=p, holdings=holdings, history=history, active="people")
 
 
 @router.post("/people/{person_id}", dependencies=[Depends(require_admin)])
@@ -351,7 +349,6 @@ def person_save(person_id: int, action: str = Form("save"), name: str = Form("")
             (name.strip(), dept.strip(), role.strip(), phone.strip(), external_id.strip() or None, bolero_id.strip(),
              inventory.clean_hex(faceplate), allocation.strip(), notes.strip(), now_iso(), person_id),
         )
-        inventory.link_reserved_packs(db, person_id)
     return _redirect(f"/admin/people/{person_id}", msg="Saved")
 
 
@@ -439,7 +436,7 @@ def device_page(request: Request, device_id: int):
 
 
 @router.post("/devices/{device_id}", dependencies=[Depends(require_admin)])
-def device_save(request: Request, device_id: int, action: str = Form("save"), si: str = Form(""), type_id: int = Form(0), label: str = Form(""), site_id: str = Form(""), notes: str = Form(""), status: str = Form(""), reason: str = Form(""), assign_person_id: str = Form(""), linked_id: str = Form("")):
+def device_save(request: Request, device_id: int, action: str = Form("save"), si: str = Form(""), type_id: int = Form(0), label: str = Form(""), site_id: str = Form(""), notes: str = Form(""), status: str = Form(""), reason: str = Form(""), linked_id: str = Form("")):
     with get_db() as db:
         tech = _tech(db, request)
         if action == "delete":
@@ -451,12 +448,6 @@ def device_save(request: Request, device_id: int, action: str = Form("save"), si
             except ValueError as e:
                 return _redirect(f"/admin/devices/{device_id}", err=str(e))
             return _redirect(f"/admin/devices/{device_id}", msg="Status updated")
-        if action == "assign":
-            if assign_person_id:
-                inventory.set_assignment(db, device_id, int(assign_person_id), tech)
-                return _redirect(f"/admin/devices/{device_id}", msg="Device reserved")
-            inventory.clear_assignment(db, device_id, tech)
-            return _redirect(f"/admin/devices/{device_id}", msg="Reservation removed")
         if inventory.device_by_id(db, device_id) is None:
             raise HTTPException(404)
         if not inventory.norm_si(si):
@@ -511,45 +502,6 @@ def transfer_scan(request: Request, body: TransferScan):
             raise HTTPException(400, str(e))
 
 
-# -- assignments --------------------------------------------------------------
-
-@router.get("/assignments", response_class=HTMLResponse, dependencies=[Depends(require_admin)])
-def assignments_page(request: Request, q: str = ""):
-    with get_db() as db:
-        like = f"%{q}%"
-        rows = db.execute(
-            inventory.DEVICE_SELECT + " WHERE a.id IS NOT NULL AND (d.si LIKE ? OR d.label LIKE ? OR ap.name LIKE ?) ORDER BY ap.name, t.sort_order, d.label",
-            (like, like, like),
-        ).fetchall()
-    return render(request, "admin/assignments.html", rows=rows, q=q, active="assignments")
-
-
-@router.post("/assignments", dependencies=[Depends(require_admin)])
-def assignment_add(request: Request, si: str = Form(...), person_id: int = Form(...), note: str = Form("")):
-    with get_db() as db:
-        d = inventory.device_by_si(db, si)
-        if d is None:
-            return _redirect("/admin/assignments", err=f"Unknown device {inventory.norm_si(si)}")
-        if inventory.person_by_id(db, person_id) is None:
-            return _redirect("/admin/assignments", err="Unknown person")
-        inventory.set_assignment(db, d["id"], person_id, _tech(db, request), note)
-    return _redirect("/admin/assignments", msg=f"{d['si']} reserved")
-
-
-@router.post("/assignments/{device_id}/delete", dependencies=[Depends(require_admin)])
-def assignment_delete(request: Request, device_id: int):
-    with get_db() as db:
-        inventory.clear_assignment(db, device_id, _tech(db, request))
-    return _redirect("/admin/assignments", msg="Removed")
-
-
-@router.post("/assignments/clear", dependencies=[Depends(require_admin)])
-def assignments_clear(request: Request, confirm: str = Form("")):
-    if confirm != "CLEAR":
-        return _redirect("/admin/assignments", err="Type CLEAR to confirm")
-    with get_db() as db:
-        db.execute("DELETE FROM assignments")
-    return _redirect("/admin/assignments", msg="All reservations removed")
 
 
 # -- direct edit (inline cells) --------------------------------------------------

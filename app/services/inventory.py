@@ -16,14 +16,11 @@ DEVICE_SELECT = """
 SELECT d.*, t.name AS type_name, t.short_code AS type_code,
        p.name AS holder_name, p.dept AS holder_dept, p.phone AS holder_phone,
        s.name AS site_name,
-       a.person_id AS assigned_person_id, ap.name AS assigned_person_name,
        fx.reason AS flag_reason, fx.note AS flag_note, fx.ts AS flag_at
 FROM devices d
 JOIN device_types t ON t.id = d.type_id
 LEFT JOIN people p ON p.id = d.holder_id
 LEFT JOIN sites s ON s.id = d.site_id
-LEFT JOIN assignments a ON a.device_id = d.id
-LEFT JOIN people ap ON ap.id = a.person_id
 LEFT JOIN transactions fx ON d.status IN ('damaged', 'lost')
      AND fx.id = (SELECT MAX(id) FROM transactions WHERE device_id = d.id AND action = d.status)
 """
@@ -82,14 +79,6 @@ def person_holdings(db: sqlite3.Connection, person_id: int) -> list[sqlite3.Row]
     ).fetchall()
 
 
-def person_assignments(db: sqlite3.Connection, person_id: int) -> list[sqlite3.Row]:
-    """Pre-assigned devices for a person that they do not currently hold."""
-    return db.execute(
-        DEVICE_SELECT
-        + " WHERE a.person_id = ? AND (d.holder_id IS NULL OR d.holder_id <> ?)"
-        " ORDER BY t.sort_order, d.label, d.si",
-        (person_id, person_id),
-    ).fetchall()
 
 
 def search_people(db: sqlite3.Connection, q: str, limit: int = 12, extra_ids: Iterable[int] = ()) -> list[sqlite3.Row]:
@@ -108,9 +97,7 @@ def search_people(db: sqlite3.Connection, q: str, limit: int = 12, extra_ids: It
                (SELECT COALESCE(NULLIF(d.label,''), t.name) FROM devices d JOIN device_types t ON t.id = d.type_id
                  WHERE d.holder_id = p.id AND d.status = 'out' AND t.name LIKE '%radio%' AND t.name NOT LIKE '%adapter%' ORDER BY d.label LIMIT 1) AS radio_label,
                (SELECT COALESCE(NULLIF(d.linked_id,''), NULLIF(d.label,''), 'Bolero') FROM devices d JOIN device_types t ON t.id = d.type_id
-                 WHERE d.holder_id = p.id AND d.status = 'out' AND t.name LIKE '%bolero%' AND t.name NOT LIKE '%antenna%' LIMIT 1) AS held_bolero,
-               (SELECT COUNT(*) FROM assignments a JOIN devices d ON d.id = a.device_id
-                 WHERE a.person_id = p.id AND (d.holder_id IS NULL OR d.holder_id <> p.id)) AS assigned_count
+                 WHERE d.holder_id = p.id AND d.status = 'out' AND t.name LIKE '%bolero%' AND t.name NOT LIKE '%antenna%' LIMIT 1) AS held_bolero
         FROM people p
         WHERE p.name LIKE ? COLLATE NOCASE
            OR p.import_name LIKE ? COLLATE NOCASE
@@ -217,18 +204,6 @@ def default_linked_id(db: sqlite3.Connection, type_id: int, label: str, linked_i
     return id_from_label(label) if t and is_bolero_pack(t["name"]) else ""
 
 
-def link_reserved_packs(db: sqlite3.Connection, person_id: int) -> None:
-    """A Bolero pack reserved for a person with an ID is soft-linked to that ID straight away."""
-    person = person_by_id(db, person_id)
-    if not person or not person["bolero_id"]:
-        return
-    rows = db.execute(
-        "SELECT d.id, d.linked_id, t.name AS type_name FROM assignments a JOIN devices d ON d.id = a.device_id JOIN device_types t ON t.id = d.type_id WHERE a.person_id = ?",
-        (person_id,),
-    ).fetchall()
-    for r in rows:
-        if is_bolero_pack(r["type_name"]) and not r["linked_id"]:
-            db.execute("UPDATE devices SET linked_id = ? WHERE id = ?", (person["bolero_id"], r["id"]))
 
 
 def _set_device(db: sqlite3.Connection, device_id: int, status: str, holder_id: Optional[int]) -> None:
@@ -529,26 +504,9 @@ def update_person(db: sqlite3.Connection, person_id: int, **fields) -> sqlite3.R
     if sets:
         sets.append("updated_at = ?"); vals.append(now_iso())
         db.execute(f"UPDATE people SET {', '.join(sets)} WHERE id = ?", vals + [person_id])
-    if fields.get("bolero_id"):
-        link_reserved_packs(db, person_id)
     return person_by_id(db, person_id)
 
 
-def set_assignment(db: sqlite3.Connection, device_id: int, person_id: int, tech: Optional[dict], note: str = "") -> None:
-    db.execute(
-        """INSERT INTO assignments (device_id, person_id, note, created_at) VALUES (?,?,?,?)
-           ON CONFLICT(device_id) DO UPDATE SET person_id = excluded.person_id, note = excluded.note, created_at = excluded.created_at""",
-        (device_id, person_id, note, now_iso()),
-    )
-    log(db, "assigned", device_id, person_id, tech, note=note)
-    link_reserved_packs(db, person_id)
-
-
-def clear_assignment(db: sqlite3.Connection, device_id: int, tech: Optional[dict]) -> None:
-    row = db.execute("SELECT person_id FROM assignments WHERE device_id = ?", (device_id,)).fetchone()
-    db.execute("DELETE FROM assignments WHERE device_id = ?", (device_id,))
-    if row:
-        log(db, "unassigned", device_id, row["person_id"], tech)
 
 
 # -- history ------------------------------------------------------------------

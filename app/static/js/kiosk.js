@@ -31,6 +31,14 @@
     if (radioLabel) out.push(`<span class="bolero radio" title="Radio">${esc(radioLabel)}</span>`);
     return out.join(' ');
   }
+  // Row actions share one drawn icon set: same size, stroke and button, with the action named for tooltips and screen readers.
+  const ICON = {
+    swap: '<path d="M4 8h15l-3.5-3.5M20 16H5l3.5 3.5"/>',
+    flag: '<path d="M12 4 2.8 20h18.4z"/><path d="M12 10v4.5M12 17.3v.2"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+  };
+  const iconBtn = (name, attrs, label, cls = '') => `<button class="btn sm ghost icon ${cls}" ${attrs} title="${label}" aria-label="${label}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name]}</svg></button>`;
   const ACTIONS = {
     out: 'Out', in: 'In', in_noop: 'Scan (already in)', out_noop: 'Scan (already out)', out_reassign: 'Out (reassigned)',
     swap_out: 'Swap returned', swap_in: 'Swap issued', lost: 'Lost', damaged: 'Damaged', restored: 'Restored',
@@ -39,7 +47,7 @@
 
   const searchCache = new Map(), personCache = new Map();
   const dropCaches = () => { searchCache.clear(); personCache.clear(); };
-  const state = { person: null, holdings: [], assignments: [], basket: [], scope: 'site', result: null, collector: null, recipients: [], served: [], lastPerson: null, autoPerson: false };
+  const state = { person: null, holdings: [], basket: [], scope: 'site', result: null, collector: null, recipients: [], served: [], lastPerson: null, autoPerson: false };
 
   // ---- api ---------------------------------------------------------------
   async function api(path, opts = {}) {
@@ -191,17 +199,15 @@
       if (opts.auto && (state.person || !state.basket.every(x => x.status === 'out' && x.holder_id === id))) return;   // the list changed while loading
       if (opts.auto) state.autoPerson = true; else if (!state.person || state.person.id !== id) state.autoPerson = false;
       if (state.person && state.person.id !== id) state.lastPerson = { id: state.person.id, name: state.person.name };
-      state.person = d.person; state.holdings = d.holdings; state.assignments = d.assignments; state.result = null; state.nameFlag = d.name_flag;
+      state.person = d.person; state.holdings = d.holdings; state.result = null; state.nameFlag = d.name_flag;
       searchEl.value = '';
       if (state.collector && !state.recipients.some(r => r.id === id)) {
         state.recipients.push({ id, name: d.person.name, bolero_id: d.person.bolero_id || '', faceplate: d.person.faceplate || '' });
         // devices scanned before anyone was picked belong to this person
         const loose = state.basket.filter(x => !x.for);
         loose.forEach(x => { x.for = { id, name: d.person.name }; });
-        const added = d.assignments.filter(a => !state.basket.some(b => b.id === a.id));
-        added.forEach(a => addToBasket(a, true));
-        const n = loose.length + added.length;
-        toast('ok', `Added ${d.person.name.split(' ')[0]}`, n ? `${n} device${n > 1 ? 's' : ''} in the list for them. Scan anything else.` : 'Nothing reserved. Scan their devices.', 3000);
+        const n = loose.length;
+        toast('ok', `Added ${d.person.name.split(' ')[0]}`, n ? `${n} device${n > 1 ? 's' : ''} in the list for them. Scan anything else.` : 'Scan their devices.', 3000);
       }
       renderPerson(); renderBasket(); pushState(); updatePrev();
       if (state.collector) searchEl.focus(); else focusScan();
@@ -228,14 +234,14 @@
   }
   function clearPerson() {
     if (state.person) state.lastPerson = { id: state.person.id, name: state.person.name };
-    state.person = null; state.holdings = []; state.assignments = []; state.autoPerson = false;
+    state.person = null; state.holdings = []; state.autoPerson = false;
     renderPerson(); renderBasket(); pushState(); updatePrev();
     if (state.collector) { searchEl.focus(); }
   }
   function startCollecting(p) {
     state.collector = { id: p.id, name: p.name }; state.served = []; state.recipients = [];
     // the scanned list stays: those devices go to the first person added (only Clear empties the list)
-    state.person = null; state.holdings = []; state.assignments = [];
+    state.person = null; state.holdings = [];
     renderPerson(); renderBasket(); pushState();
     searchEl.value = ''; searchEl.placeholder = 'Add a person they are collecting for'; searchEl.focus();
   }
@@ -255,7 +261,7 @@
     const active = state.person ? state.person.id : null;
     const chips = state.recipients.map(r => `<span class="rcpt${r.id === active ? ' active' : ''}" data-rcpt="${r.id}" title="Scan for ${esc(r.name)}">${esc(r.name)} <b>${state.basket.filter(x => x.for && x.for.id === r.id).length}</b><span class="x" data-rm-rcpt="${r.id}" title="Remove">&#10005;</span></span>`).join('');
     const done = state.served.map(x => `<span class="chip-done">${esc(x.name.split(' ')[0])} ${x.count} &#10003;</span>`).join(' ');
-    el.innerHTML = `<div class="row"><div class="grow"><div class="t">${esc(c.name)} is collecting for</div><div class="d rcpts">${chips || '<span class="dim">Search and add each person. Their reserved devices join the list.</span>'}${done ? ` <span class="dim">Done:</span> ${done}` : ''}</div></div><button class="btn sm" id="btnExitCollect">Exit</button></div>`;
+    el.innerHTML = `<div class="row"><div class="grow"><div class="t">${esc(c.name)} is collecting for</div><div class="d rcpts">${chips || '<span class="dim">Search and add each person.</span>'}${done ? ` <span class="dim">Done:</span> ${done}` : ''}</div></div><button class="btn sm" id="btnExitCollect">Exit</button></div>`;
     $('#btnExitCollect').onclick = exitCollecting;
     el.querySelectorAll('[data-rcpt]').forEach(x => x.onclick = e => { if (e.target.dataset.rmRcpt) return; selectPerson(+x.dataset.rcpt); });
     el.querySelectorAll('[data-rm-rcpt]').forEach(x => x.onclick = () => removeRecipient(+x.dataset.rmRcpt));
@@ -264,7 +270,7 @@
     state.recipients = state.recipients.filter(r => r.id !== id);
     // their devices stay in the list and go to the next person picked
     state.basket.forEach(x => { if (x.for && x.for.id === id) delete x.for; });
-    if (state.person && state.person.id === id) { state.person = null; state.holdings = []; state.assignments = []; }
+    if (state.person && state.person.id === id) { state.person = null; state.holdings = []; }
     renderPerson(); renderBasket(); pushState(); searchEl.focus();
   }
   function updatePrev() {
@@ -301,12 +307,11 @@
     renderCollectStrip();
     if (!p) {
       panel.innerHTML = state.collector
-        ? `<div class="empty-state">Add the people <b>${esc(state.collector.name)}</b> is collecting for.<span class="dim">Each person's reserved devices join the list. Scan anything extra while their name is selected. One sign out covers everyone.</span></div>`
+        ? `<div class="empty-state">Add the people <b>${esc(state.collector.name)}</b> is collecting for.<span class="dim">Scan each person's devices while their name is selected. One sign out covers everyone.</span></div>`
         : `<div class="empty-state">Search for a person to sign devices out.<span class="dim">To sign in, just scan. No name needed.</span></div>`;
-      $('#btnAddAssigned').classList.add('hidden');
       return;
     }
-    const hold = state.holdings, pre = state.assignments;
+    const hold = state.holdings;
     const line1 = [p.dept, p.role].filter(Boolean).map(esc).join(' · ');
     const line2 = [p.phone ? `<span class="mono">${esc(p.phone)}</span>` : '', p.external_id ? `<span class="si">ID ${esc(p.external_id)}</span>` : ''].filter(Boolean).join(' · ');
     // Assigned list: one row per device, led by its type, then linked ID and SI.
@@ -317,23 +322,20 @@
     const byType = [...hold].sort((a, b) => (a.type_name > b.type_name ? 1 : a.type_name < b.type_name ? -1 : 0));
     const hasPack = hold.some(isPack);
     const myId = idOf(p.bolero_id);
-    const reservedPack = pre.find(d => isPack(d) && (!d.linked_id || idOf(d.linked_id) === myId));
-    const plannedRow = p.bolero_id && !hasPack ? `<li class="pending"><span class="badge neutral">plan</span><span class="txt"><div class="label">Bolero Beltpack <span class="bolero${p.faceplate ? ' faced' : ''}"${p.faceplate ? ` style="--face:#${hex(p.faceplate)}"` : ''}>ID ${esc(myId)}</span></div><div class="type">${reservedPack ? `Reserved: ${esc(reservedPack.label || reservedPack.si)} · <span class="si">${esc(reservedPack.si)}</span>. Scan it to sign out.` : 'No pack linked yet. Scan one for this person.'}</div></span></li>` : '';
+    const plannedRow = p.bolero_id && !hasPack ? `<li class="pending"><span class="badge neutral">plan</span><span class="txt"><div class="label">Bolero Beltpack <span class="bolero${p.faceplate ? ' faced' : ''}"${p.faceplate ? ` style="--face:#${hex(p.faceplate)}"` : ''}>ID ${esc(myId)}</span></div><div class="type">No pack linked yet. Scan one for this person.</div></span></li>` : '';
     // Everything else on the allocation line (headset, radio, …) that the person does not hold yet.
     const allocRows = allocationItems(p).filter(a => !(a.pack && (hasPack || p.bolero_id)) && !hold.some(d => a.matches(d))).map(a =>
       `<li class="pending"><span class="badge neutral">plan</span><span class="txt"><div class="label">${esc(a.type ? a.type.name : a.text)}</div><div class="type">${a.type || a.any ? 'From allocation. Scan one for this person.' : `From allocation: ${esc(a.text)}`}</div></span></li>`).join('');
     panel.innerHTML = `
       <div class="person-card">
-        <div class="row"><div class="name grow">${esc(p.name)}</div>${chips(p, hold)}<button class="btn sm ghost" id="btnEditPerson" title="Edit details">Edit</button><button class="btn sm ghost" id="btnClearPerson" title="Clear">&#10005;</button></div>
+        <div class="row"><div class="name grow">${esc(p.name)}</div>${chips(p, hold)}<button class="btn sm ghost" id="btnEditPerson" title="Edit details">Edit</button>${iconBtn('x', 'id="btnClearPerson"', 'Clear person')}</div>
         ${line1 ? `<div class="meta">${line1}</div>` : ''}${flagNote(state.nameFlag)}${line2 ? `<div class="meta">${line2}</div>` : ''}
         ${p.allocation ? `<div class="meta alloc">Allocation: <b>${esc(p.allocation)}</b></div>` : ''}
         <div class="meta pack-live" id="packLive" data-number="${p.bolero_id ? esc(idOf(p.bolero_id)) : ''}"></div>
         ${state.collector ? `<div class="meta collector">Scans go to <b>${esc(p.name)}</b>, collected by <b>${esc(state.collector.name)}</b></div>` : ''}
       </div>
       <div class="section-title"><h3>Assigned <span class="mono">${hold.length}</span></h3>${hold.length ? '<button class="btn sm ghost" data-return-all>Return all</button>' : ''}</div>
-      <ul class="dev-list">${plannedRow}${allocRows}${byType.map(d => devRow(d, `<button class="btn sm" data-swap="${d.id}" title="Swap for another device">Swap</button><button class="btn sm ghost" data-flag="${d.id}" title="Mark lost or damaged">!</button><button class="btn sm ghost" data-add="${d.id}" title="Add to list">+</button>`)).join('') || (plannedRow || allocRows ? '' : '<li class="empty">Nothing assigned.</li>')}</ul>
-      ${pre.length ? `<div class="section-title"><h3>Reserved devices <span class="mono">${pre.length}</span></h3><button class="btn sm ghost" data-add-all>Add all</button></div>
-      <ul class="dev-list">${pre.map(d => devRow(d, `<button class="btn sm" data-add="${d.id}">Add</button>`)).join('')}</ul>` : ''}
+      <ul class="dev-list">${plannedRow}${allocRows}${byType.map(d => devRow(d, iconBtn('swap', `data-swap="${d.id}"`, 'Swap for another device') + iconBtn('flag', `data-flag="${d.id}"`, 'Mark lost or damaged', 'flag') + iconBtn('plus', `data-add="${d.id}"`, 'Add to list'))).join('') || (plannedRow || allocRows ? '' : '<li class="empty">Nothing assigned.</li>')}</ul>
       ${state.collector ? '' : `<div class="collect-cta"><button class="btn block" id="btnForSomeone">Picking up for other people?</button><div class="dim">Their own devices stay with them. The people you pick next receive the devices.</div></div>`}`;
     $('#btnClearPerson').onclick = clearPerson;
     $('#btnEditPerson').onclick = () => openEditPerson(p);
@@ -342,13 +344,10 @@
     renderCollectStrip();
     if (state.collector) searchEl.placeholder = 'Add another person they are collecting for';
     panel.querySelectorAll('[data-add]').forEach(b => b.onclick = () => addById(+b.dataset.add));
-    const addAll = panel.querySelector('[data-add-all]'); if (addAll) addAll.onclick = () => pre.forEach(d => addToBasket(d, true));
     const retAll = panel.querySelector('[data-return-all]'); if (retAll) retAll.onclick = () => hold.forEach(d => addToBasket(d, true));
     panel.querySelectorAll('[data-swap]').forEach(b => b.onclick = () => openSwap(hold.find(d => d.id === +b.dataset.swap)));
     panel.querySelectorAll('[data-flag]').forEach(b => b.onclick = () => openFlag(hold.find(d => d.id === +b.dataset.flag)));
-    $('#btnAddAssigned').classList.toggle('hidden', !pre.length);
   }
-  $('#btnAddAssigned').onclick = () => state.assignments.forEach(d => addToBasket(d, true));
 
   function openNewPerson(prefill = '', boleroId = '') {
     modal('New person', `
@@ -431,7 +430,7 @@
     } catch (err) { toast('err', 'Lookup failed', err.message); }
   });
   function addById(id) {
-    const known = state.holdings.concat(state.assignments).find(d => d.id === id);
+    const known = state.holdings.find(d => d.id === id);
     if (known) addToBasket(known);
   }
   let justAdded = null;
@@ -483,11 +482,10 @@
         else if (d.linked_id && !mine) note += (note ? ' · ' : '') + `configured as ${d.linked_id}, ${p.name.split(' ')[0]} takes this ID`;
         else if (!d.linked_id && mine) note += (note ? ' · ' : '') + `set pack to ID ${mine}`;
       }
-      if (d.assigned_person_name && (!p || d.assigned_person_id !== p.id)) note += (note ? ' · ' : '') + `reserved for ${d.assigned_person_name}`;
       return `<li class="${cls}${d.id === justAdded ? ' new' : ''}"><span class="idx">${i + 1}</span>
         <span class="txt"><div class="label">${esc(d.label || d.si)}${isPack && d.linked_id ? ` <span class="bolero">ID ${esc(d.linked_id)}</span>` : ''}${d.for && state.collector ? ` <span class="for${p && d.for.id === p.id ? ' active' : ''}">for ${esc(d.for.name.split(' ')[0])}</span>` : ''}</div><div class="sub">${esc(d.type_name)} · <span class="si">${esc(d.si)}</span>${note ? ` · <span class="${cls === 'conflict' ? 'red' : 'amber'}">${esc(note)}</span>` : ''}</div></span>
         <span class="badge ${esc(d.status)}">${esc(d.status)}</span>
-        <span class="remove" data-rm="${d.id}" title="Remove">&#10005;</span></li>`;
+        ${iconBtn('x', `data-rm="${d.id}"`, 'Remove from list')}</li>`;
     }).join('');
     ul.querySelectorAll('[data-rm]').forEach(el => el.onclick = () => removeFromBasket(+el.dataset.rm));
     justAdded = null;
@@ -552,7 +550,7 @@
   }
   async function refreshPerson() {
     if (!state.person) return;
-    try { const d = await api(`/api/people/${state.person.id}`); state.holdings = d.holdings; state.assignments = d.assignments; } catch (e) { /* ignore */ }
+    try { const d = await api(`/api/people/${state.person.id}`); state.holdings = d.holdings; } catch (e) { /* ignore */ }
   }
 
   // One sign in or out at a time: a double tap must not send the same devices twice.
@@ -564,7 +562,7 @@
   };
   // Clear first: the desk is ready for the next person the moment the key is pressed, the server's answer follows.
   // If it fails and nobody has started on the next person, the screen comes back as it was.
-  const snapshot = () => ({ person: state.person, holdings: state.holdings, assignments: state.assignments, basket: state.basket, autoPerson: state.autoPerson });
+  const snapshot = () => ({ person: state.person, holdings: state.holdings, basket: state.basket, autoPerson: state.autoPerson });
   const untouched = () => !state.person && !state.basket.length;
   function restore(before) { Object.assign(state, before); renderPerson(); renderBasket(); pushState(); }
   function clearDesk() { state.basket = []; if (state.person) clearPerson(); else { renderBasket(); pushState(); } focusScan(); }

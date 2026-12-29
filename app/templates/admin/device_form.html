@@ -33,15 +33,6 @@
         </form>
         <p class="help mt-s">Setting a status clears the holder and logs the change. Use the kiosk for normal sign in and out.</p>
       </div></div>
-    <div class="panel"><div class="panel-head"><h2>Reserved for</h2></div>
-      <div class="panel-body">
-        <p>{% if device.assigned_person_id %}Reserved for <a href="/admin/people/{{ device.assigned_person_id }}"><b>{{ device.assigned_person_name }}</b></a>{% else %}Not reserved for anyone.{% endif %}</p>
-        <form method="post" action="/admin/devices/{{ device.id }}" class="row wrap">
-          <input type="hidden" name="action" value="assign">
-          <div class="search-box grow"><input type="search" data-person-picker placeholder="Name, phone or ID" autocomplete="off"><input type="hidden" name="assign_person_id"><div class="results hidden"></div></div>
-          <button class="btn">Reserve</button>{% if device.assigned_person_id %}<button class="btn ghost" type="submit" formaction="/admin/assignments/{{ device.id }}/delete">Remove</button>{% endif %}
-        </form>
-      </div></div>
   </div>
   {% endif %}
 </div>

@@ -24,9 +24,6 @@
     <div class="panel"><div class="panel-head"><h2>Currently holding</h2></div>
       <div class="table-wrap"><table>{% for d in holdings %}<tr><td><span class="badge {{ d.status }}">{{ d.status }}</span></td><td><a href="/admin/devices/{{ d.id }}"><b>{{ d.label or d.si }}</b></a> <span class="si">{{ d.si }}</span>{% if d.linked_id %} <span class="bolero">Bolero {{ d.linked_id }}</span>{% endif %}</td><td class="muted">{{ d.type_name }}</td><td class="mono muted">{{ d.last_event_at }}</td></tr>{% endfor %}
       {% if not holdings %}<tr><td class="empty">Nothing signed out.</td></tr>{% endif %}</table></div></div>
-    <div class="panel"><div class="panel-head"><h2>Reserved devices</h2><a class="btn sm ghost" href="/admin/assignments">Manage</a></div>
-      <div class="table-wrap"><table>{% for d in assignments %}<tr><td><span class="badge {{ d.status }}">{{ d.status }}</span></td><td><a href="/admin/devices/{{ d.id }}"><b>{{ d.label or d.si }}</b></a> <span class="si">{{ d.si }}</span></td><td class="muted">{{ d.type_name }}</td><td class="amber">{{ ('with ' ~ d.holder_name) if d.holder_name else '' }}</td></tr>{% endfor %}
-      {% if not assignments %}<tr><td class="empty">Nothing reserved.</td></tr>{% endif %}</table></div></div>
   </div>
   {% endif %}
 </div>

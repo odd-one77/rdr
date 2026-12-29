@@ -6,7 +6,7 @@
   const hex = v => /^[0-9a-f]{6}$/i.test(v || '') ? v : '';   // faceplate colours go into style attributes
   const TYPES = window.RDR.types; const TECH = window.RDR.tech;
   if (!TECH) { location.replace('/start?next=/m'); return; }   // no tech and site picked: nothing here can work
-  const state = { person: null, holdings: [], assignments: [], basket: [], autoPerson: false };
+  const state = { person: null, holdings: [], basket: [], autoPerson: false };
 
   async function api(path, opts = {}) {
     const r = await fetch(path, Object.assign({ headers: { 'Content-Type': 'application/json', 'X-RDR-Site': String(TECH.site_id) }, cache: 'no-store' }, opts));
@@ -64,7 +64,7 @@
     try { d = await api(`/api/people/${id}`); } catch (e) { if (!opts.auto) toast('err', 'Could not open that person', e.message); return; }
     if (opts.auto && (state.person || !state.basket.every(x => x.status === 'out' && x.holder_id === id))) return;   // the list changed while loading
     if (opts.auto) state.autoPerson = true; else if (!state.person || state.person.id !== id) state.autoPerson = false;
-    state.person = d.person; state.holdings = d.holdings; state.assignments = d.assignments; state.nameFlag = d.name_flag; searchEl.value = '';
+    state.person = d.person; state.holdings = d.holdings; state.nameFlag = d.name_flag; searchEl.value = '';
     renderPerson(); renderBasket();
     if (d.name_check && !opts.auto) askBoleroName(d.person, d.name_check);
   }
@@ -79,16 +79,15 @@
     modal('Name differs on Bolero', `<p>Bolero ${esc(c.number)} is named <b>${esc(c.pack_name)}</b> on the Bolero system.</p><p class="help">RDR has <b>${esc(person.name)}</b> from the import${c.expected ? `, which would be ${esc(c.expected)} on a pack` : ''}.</p>`,
       [{ label: 'Keep RDR name', onClick: () => choose(false) }, { label: 'Use Bolero name', cls: 'primary', onClick: () => choose(true) }]);
   }
-  function clearPerson() { state.person = null; state.holdings = []; state.assignments = []; state.autoPerson = false; renderPerson(); renderBasket(); }
+  function clearPerson() { state.person = null; state.holdings = []; state.autoPerson = false; renderPerson(); renderBasket(); }
   function renderPerson() {
     const p = state.person, el = $('#personPanel');
     if (!p) { el.innerHTML = ''; return; }
     el.innerHTML = `<div class="row"><div class="grow"><b class="pname">${esc(p.name)}</b><div class="muted sm">${esc([p.dept, p.role].filter(Boolean).join(' · '))}</div>${flagNote(state.nameFlag)}</div>${p.bolero_id ? `<span class="bolero${p.faceplate ? ' faced' : ''}"${p.faceplate ? ` style="--face:#${hex(p.faceplate)}"` : ''}>Bolero ${esc(p.bolero_id.replace(/^bolero\s*/i, ''))}</span>` : ''}<button class="btn sm ghost" id="btnClearPerson">&#10005;</button></div>
       ${state.holdings.length ? `<div class="muted sm mt-s">Signed out · ${state.holdings.length}: ${state.holdings.map(d => esc(d.label || d.si)).join(', ')} <button class="btn sm" data-return-all>Return all</button></div>` : ''}
-      ${state.assignments.length ? `<div class="muted sm mt-s">Reserved: ${state.assignments.map(d => esc(d.label || d.si)).join(', ')} <button class="btn sm" data-add-all>Add all</button></div>` : ''}`;
+`;
     $('#btnClearPerson').onclick = clearPerson;
     const ra = el.querySelector('[data-return-all]'); if (ra) ra.onclick = () => state.holdings.forEach(d => addToBasket(d, true));
-    const aa = el.querySelector('[data-add-all]'); if (aa) aa.onclick = () => state.assignments.forEach(d => addToBasket(d, true));
   }
   function openNewPerson(prefill, boleroId = '') {
     modal('New person', `<div class="field"><label>Full name</label><input id="np_name" value="${esc(prefill)}"></div><div class="grid cols-2"><div class="field"><label>Department</label><input id="np_dept"></div><div class="field"><label>Role</label><input id="np_role"></div></div><div class="grid cols-2"><div class="field"><label>Phone</label><input id="np_phone"></div><div class="field"><label>Bolero ID</label><input id="np_bolero" value="${esc(boleroId)}" inputmode="numeric"></div></div>`,

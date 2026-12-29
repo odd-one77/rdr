@@ -5,7 +5,7 @@ import random
 import sqlite3
 
 from ..db import now_iso
-from .inventory import create_person, log, quick_create_device, set_assignment, sign_out, swap
+from .inventory import create_person, log, quick_create_device, sign_out, swap
 
 PEOPLE = [
     ("Alex Morgan", "Broadcast", "Director", "+44 7700 900101"),
@@ -71,7 +71,6 @@ def load_demo(db: sqlite3.Connection) -> int:
         by_type.setdefault(d["type_name"], []).append(d)
 
     # one specific reservation to show the feature
-    set_assignment(db, by_type["Bolero Beltpack"][0]["id"], people[0]["id"], tech, note="Director's own pack")
 
     packs, headsets = by_type["Bolero Beltpack"], by_type["Pro-D2 Headset"]
     # people 5-8 (IDs 65-68) have collected pack + headset: the packs are now linked to their IDs

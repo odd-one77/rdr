@@ -88,7 +88,6 @@ def person_detail(person_id: int, tech: dict = Depends(require_tech)):
         return {
             "person": dict(p),
             "holdings": [dict(r) for r in inventory.person_holdings(db, person_id)],
-            "assignments": [dict(r) for r in inventory.person_assignments(db, person_id)],
             "recent": [dict(r) for r in inventory.transactions(db, limit=15, person_id=person_id)],
             "name_check": None if flag else check,   # Ask: the tech chooses
             "name_flag": check if flag else None,    # Flag only: shown, never asked or renamed
