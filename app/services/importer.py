@@ -28,7 +28,7 @@ from .inventory import clean_hex, log, norm_phone, norm_si
 KINDS = {
     "devices": {
         "title": "easyjob import",
-        "blurb": "Delivery note PDF, or the easyjob export (.xlsx / .csv). Beltpacks, headsets and radios only.",
+        "blurb": "An easyjob delivery note PDF, or any equipment list (.xlsx / .csv). You confirm the type of each article before anything is saved.",
         "fields": [
             ("si", "SI number / barcode"),
             ("type", "Device type"),
@@ -38,11 +38,11 @@ KINDS = {
             ("notes", "Notes / description"),
             ("qty", "Quantity (delivery notes)"),
         ],
-        "required": ["si", "type"],
+        "required": ["si", "type|notes"],      # a description alone is enough: the type is read from it
     },
     "people": {
         "title": "Allocation",
-        "blurb": "The comms allocation sheet (.xlsx / .csv): Bolero #, colour column, Position, Role Name, Person, Pack, Headset.",
+        "blurb": "The comms allocation sheet or any crew list (.xlsx / .csv). Columns are matched by name, or by what the cells look like.",
         "fields": [
             ("external_id", "Unique ID / badge (optional)"),
             ("name", "Full name"),
@@ -64,27 +64,27 @@ KINDS = {
 # header keywords -> field, checked in order (lowercased, punctuation stripped)
 GUESSES = {
     "people": [
-        (("badge", "staff id", "staffid", "employee", "crew id", "id number", "unique"), "external_id"),
-        (("bolero #", "bolero no", "bolero id", "bolero", "beltpack id", "comms id"), "bolero_id"),
-        (("full name", "fullname", "person", "name"), "name"),
-        (("first", "given", "forename"), "first_name"),
-        (("last", "surname", "family"), "last_name"),
-        (("position", "dept", "department", "team", "company"), "dept"),
-        (("role", "job", "title", "function"), "role"),
-        (("phone", "mobile", "cell", "tel", "contact"), "phone"),
-        (("faceplate", "colour", "color"), "faceplate"),
+        (("badge", "staff id", "staffid", "employee", "crew id", "crew no", "id number", "accreditation", "pass no", "unique"), "external_id"),
+        (("bolero #", "bolero no", "bolero id", "bolero", "beltpack id", "beltpack no", "pack id", "comms id", "intercom id"), "bolero_id"),
+        (("first name", "given", "forename", "vorname"), "first_name"),          # before 'name': 'Nachname' holds 'name' too
+        (("last name", "surname", "family", "nachname"), "last_name"),
+        (("full name", "fullname", "crew name", "person", "contact name", "name"), "name"),
+        (("position", "dept", "department", "team", "company", "area", "abteilung"), "dept"),
+        (("role", "job", "title", "function", "callsign", "call sign"), "role"),
+        (("phone", "mobile", "cell", "tel", "handy", "contact"), "phone"),
+        (("faceplate", "colour", "color", "farbe"), "faceplate"),
         (("headset",), "headset"),
-        (("pack", "device"), "pack"),
-        (("note", "comment", "remark"), "notes"),
+        (("pack", "device", "equipment", "kit"), "pack"),
+        (("note", "comment", "remark", "info"), "notes"),
     ],
     "devices": [
-        (("si", "serial", "barcode", "asset", "inventory no", "inventar"), "si"),
-        (("type", "category", "group", "article", "item", "product"), "type"),
+        (("si", "si number", "barcode", "serial", "serial number", "s/n", "sn", "asset", "asset tag", "inventory no", "inventar", "seriennummer"), "si"),
+        (("type", "device type", "category", "group", "article", "item", "product", "model", "equipment", "artikel"), "type"),
         (("bolero id", "bolero", "beltpack id", "pack id"), "bolero_id"),
         (("label", "display", "name", "number", "no.", "id"), "label"),
-        (("site", "zone", "location", "rdr"), "site"),
-        (("description", "note", "comment", "remark"), "notes"),
-        (("qty", "quantity"), "qty"),
+        (("site", "zone", "location", "rdr", "venue"), "site"),
+        (("description", "note", "comment", "remark", "bezeichnung"), "notes"),
+        (("qty", "quantity", "count", "menge", "anzahl"), "qty"),
     ],
 }
 
@@ -155,6 +155,32 @@ def classify_description(desc: str) -> str:
         if any(k in d for k in keys):
             return tname
     return _radio_type(product)
+
+
+def user_rules(db: sqlite3.Connection) -> list[tuple[str, str]]:
+    """Words an admin set on a device type ("Recognise from" on the Device types page), longest first."""
+    rules = []
+    for r in db.execute("SELECT name, match_words FROM device_types WHERE match_words <> ''"):
+        for w in re.split(r"[,\n]", r["match_words"]):
+            w = " ".join(w.lower().split())
+            if w:
+                rules.append((w, r["name"]))
+    return sorted(rules, key=lambda x: -len(x[0]))
+
+
+def classify(desc: str, rules: list[tuple[str, str]]) -> str:
+    """The admin's own words win over the built-in rules, the ignore list included."""
+    d = " ".join((desc or "").lower().split())
+    for w, tname in rules:
+        if w in d:
+            return tname
+    return classify_description(desc)
+
+
+def product_phrase(desc: str) -> str:
+    """What to remember for 'recognise this next time': the product part, without what it is for."""
+    full = " ".join((desc or "").lower().split())
+    return re.split(r",?\s+for\s+", full, maxsplit=1)[0][:80].strip(" ,")
 
 
 def new_type_defaults(name: str) -> tuple[str, int]:
@@ -269,8 +295,8 @@ def _fill_hex(cell, theme: dict) -> str:
 MAX_ROWS, MAX_COLS, MAX_PDF_PAGES = 20000, 100, 60
 
 
-def parse_file(filename: str, content: bytes) -> tuple[list[list[str]], list[list[str]], list[str]]:
-    """Return (raw rows, raw fills, sheet names). The header row is chosen afterwards."""
+def parse_file(filename: str, content: bytes, sheet: Optional[str] = None) -> tuple[list[list[str]], list[list[str]], list[str]]:
+    """Return (raw rows, raw fills, sheet names) for one sheet (the first unless named). The header row is chosen afterwards."""
     name = filename.lower()
     sheets: list[str] = []
     fills: list[list[str]] = []
@@ -280,7 +306,7 @@ def parse_file(filename: str, content: bytes) -> tuple[list[list[str]], list[lis
         wb = load_workbook(io.BytesIO(content), data_only=True, read_only=True)
         try:
             sheets = wb.sheetnames
-            ws = wb[sheets[0]]
+            ws = wb[sheet if sheet in sheets else sheets[0]]
             theme = _theme_colours(wb)
             raw, fills, blank = [], [], 0
             for row in ws.iter_rows(max_row=MAX_ROWS, max_col=MAX_COLS):
@@ -338,14 +364,23 @@ def parse_file(filename: str, content: bytes) -> tuple[list[list[str]], list[lis
     return raw, fills, sheets
 
 
-def guess_header_row(raw: list[list[str]]) -> int:
-    """The header is the row among the first six with the most filled cells (a title row above it loses)."""
-    best, best_n = 0, -1
-    for i, r in enumerate(raw[:6]):
-        n = sum(1 for c in r if c)
-        if n > best_n:
-            best, best_n = i, n
-    return best
+HEADER_SCAN = 30
+
+
+def _header_score(row: list[str], kind: Optional[str]) -> float:
+    """Recognised column names count most; filled cells break ties. Long sentences are not headers."""
+    cells = [c.lower().replace("_", " ").replace("-", " ").strip() for c in row if c]
+    if len(cells) < 2:
+        return -1
+    words = [k for keys, _ in GUESSES.get(kind or "", []) for k in keys]
+    hits = sum(1 for c in cells if len(c) <= 40 and any(c == k or (len(k) > 2 and k in c) for k in words))
+    return hits * 3 + len(cells) - sum(1 for c in cells if len(c) > 60) * 2
+
+
+def guess_header_row(raw: list[list[str]], kind: Optional[str] = None) -> int:
+    """The header is the row near the top that names the most columns we know (title rows and notes above it lose)."""
+    scores = [_header_score(r, kind) for r in raw[:HEADER_SCAN]]
+    return max(range(len(scores)), key=lambda i: (scores[i], -i)) if scores else 0
 
 
 def split_header(raw: list[list[str]], fills: list[list[str]], header_row: int) -> tuple[list[str], list[list[str]], list[list[str]]]:
@@ -354,18 +389,62 @@ def split_header(raw: list[list[str]], fills: list[list[str]], header_row: int) 
     return headers, raw[header_row + 1:], fills[header_row + 1:]
 
 
-def stage_upload(kind: str, filename: str, content: bytes) -> dict:
+def _best_sheet(kind: str, filename: str, content: bytes, first: tuple) -> tuple:
+    """A workbook may hold a cover sheet, notes or several lists: take the sheet whose header row we recognise best."""
+    raw, fills, sheets = first
+    best = (raw, fills, sheets, sheets[0] if sheets else "")
+    best_score = _header_score(raw[guess_header_row(raw, kind)], kind) if raw else -1
+    for name in sheets[1:10]:
+        try:
+            r, f, _ = parse_file(filename, content, name)
+        except ValueError:
+            continue
+        sc = _header_score(r[guess_header_row(r, kind)], kind) if r else -1
+        if sc > best_score:
+            best, best_score = (r, f, sheets, name), sc
+    return best
+
+
+def _mapping_key(kind: str, headers: list[str]) -> str:
+    import hashlib
+    sig = "|".join(h.lower().strip() for h in headers)
+    return f"import_map_{kind}_{hashlib.sha1(sig.encode()).hexdigest()[:12]}"
+
+
+def remember_mapping(db: sqlite3.Connection, staged: dict) -> None:
+    """The next file with the same columns opens with the same choices."""
+    from ..db import set_setting
+    set_setting(db, _mapping_key(staged["kind"], staged["headers"]), json.dumps(staged["mapping"]))
+
+
+def _initial_mapping(kind: str, headers: list[str], rows: list[list[str]], row_fills: list[list[str]], db=None) -> tuple[dict, bool]:
+    if db is not None:
+        from ..db import get_setting
+        saved = get_setting(db, _mapping_key(kind, headers))
+        if saved:
+            m = json.loads(saved)
+            return {f: (m.get(f) if isinstance(m.get(f), int) and m.get(f) < len(headers) else None) for f, _ in KINDS[kind]["fields"]}, True
+    mapping = guess_mapping(kind, headers)
+    sniff_columns(kind, mapping, rows)
+    if kind == "people" and mapping.get("faceplate") is None:
+        mapping["faceplate"] = guess_colour_column(rows, row_fills, headers)
+    return mapping, False
+
+
+def stage_upload(kind: str, filename: str, content: bytes, db=None) -> dict:
     if kind not in KINDS:
         raise ValueError("Unknown import kind")
-    raw, fills, sheets = parse_file(filename, content)
-    header_row = guess_header_row(raw)
+    raw, fills, sheets, sheet = _best_sheet(kind, filename, content, parse_file(filename, content))
+    header_row = guess_header_row(raw, kind)
     headers, rows, row_fills = split_header(raw, fills, header_row)
     ensure_dirs()
     token = secrets.token_urlsafe(10)
-    mapping = guess_mapping(kind, headers)
-    if kind == "people" and mapping.get("faceplate") is None:
-        mapping["faceplate"] = guess_colour_column(rows, row_fills, headers)
+    mapping, remembered = _initial_mapping(kind, headers, rows, row_fills, db)
+    if sheets and len(sheets) > 1:
+        _src(token).write_bytes(content)   # kept so another sheet can be picked; removed with the import
     staged = {
+        "sheet": sheet,
+        "remembered": remembered,
         "token": token,
         "kind": kind,
         "filename": filename,
@@ -401,19 +480,30 @@ def save_staged(staged: dict) -> None:
     _path(staged["token"]).write_text(json.dumps(staged), "utf-8")
 
 
+def _src(token: str) -> Path:
+    return _path(token).with_suffix(".src")
+
+
 def discard(token: str) -> None:
-    p = _path(token)
-    if p.exists():
-        p.unlink()
+    for p in (_path(token), _src(token)):
+        if p.exists():
+            p.unlink()
+
+
+def set_sheet(staged: dict, sheet: str) -> None:
+    src = _src(staged["token"])
+    if not src.exists() or sheet not in staged.get("sheets", []):
+        return
+    raw, fills, _ = parse_file(staged["filename"], src.read_bytes(), sheet)
+    staged.update(sheet=sheet, raw=raw, fills=fills)
+    set_header_row(staged, guess_header_row(raw, staged["kind"]))
 
 
 def set_header_row(staged: dict, header_row: int) -> None:
     """Re-split a staged upload on a different header row and re-guess the mapping."""
     staged["header_row"] = header_row
     staged["headers"], staged["rows"], staged["row_fills"] = split_header(staged["raw"], staged["fills"], header_row)
-    staged["mapping"] = guess_mapping(staged["kind"], staged["headers"])
-    if staged["kind"] == "people" and staged["mapping"].get("faceplate") is None:
-        staged["mapping"]["faceplate"] = guess_colour_column(staged["rows"], staged["row_fills"], staged["headers"])
+    staged["mapping"], staged["remembered"] = _initial_mapping(staged["kind"], staged["headers"], staged["rows"], staged["row_fills"])
     staged["plan"] = None
     save_staged(staged)
 
@@ -444,6 +534,41 @@ def guess_mapping(kind: str, headers: list[str]) -> dict[str, Optional[int]]:
             mapping[field] = found
             used.add(found)
     return mapping
+
+
+_SI_LIKE = re.compile(r"^@?(si[\s-]?)?[a-z]{0,4}-?\d{5,10}$|^si-[a-z]{2,4}-\d{3,6}$", re.I)
+_PHONE_LIKE = re.compile(r"^\+?[\d\s().-]{8,20}$")
+_NAME_LIKE = re.compile(r"^[A-ZÀ-Þ][\w'’.-]+(?:\s+[\w'’.-]+){1,3}$|^[\w'’-]+,\s*[\w'’-]+$")
+
+
+def sniff_columns(kind: str, mapping: dict, rows: list[list[str]]) -> None:
+    """Headers in another language or none at all: fill the key fields from what the cells look like."""
+    sample = rows[:200]
+    used = {v for v in mapping.values() if v is not None}
+
+    def best(pattern, field, share=.6):
+        if mapping.get(field) is not None:
+            return
+        top, top_n = None, 0
+        for idx in range(max((len(r) for r in sample), default=0)):
+            if idx in used:
+                continue
+            vals = [r[idx] for r in sample if idx < len(r) and r[idx]]
+            if len(vals) < 2:
+                continue
+            n = sum(1 for v in vals if pattern.match(v))
+            if n / len(vals) >= share and n > top_n:
+                top, top_n = idx, n
+        if top is not None:
+            mapping[field] = top
+            used.add(top)
+
+    if kind == "devices":
+        best(_SI_LIKE, "si")
+    else:
+        best(_PHONE_LIKE, "phone", .7)
+        if mapping.get("first_name") is None:
+            best(_NAME_LIKE, "name")
 
 
 def guess_colour_column(rows: list[list[str]], row_fills: list[list[str]], headers: list[str]) -> Optional[int]:
@@ -512,6 +637,9 @@ def _faceplate(row, fills, mapping) -> str:
 
 def _person_row(row, mapping, fills=None) -> dict:
     name = _val(row, mapping, "name")
+    m = re.match(r"^([^,\d]+),\s*([^,\d]+)$", name)
+    if m and len(m.group(1).split()) <= 2 and len(m.group(2).split()) <= 2:
+        name = f"{m.group(2).strip()} {m.group(1).strip()}"          # 'Morgan, Alex' -> 'Alex Morgan'
     if not name:
         name = " ".join(x for x in (_val(row, mapping, "first_name"), _val(row, mapping, "last_name")) if x)
     dept = _val(row, mapping, "dept")
@@ -603,9 +731,15 @@ def _analyze_people(db, rows, mapping, row_fills=None) -> list[dict]:
     return plan
 
 
+def _group_key(label: str) -> str:
+    import hashlib
+    return hashlib.sha1(label.encode()).hexdigest()[:10]
+
+
 def _analyze_devices(db, rows, mapping) -> list[dict]:
     devices = {r["si"].upper(): r for r in db.execute("SELECT id, si, type_id, label FROM devices").fetchall()}
     types = {r["name"].lower(): r["id"] for r in db.execute("SELECT id, name FROM device_types").fetchall()}
+    rules = user_rules(db)
     plan, seen = [], set()
     for i, row in enumerate(rows):
         data = {
@@ -618,19 +752,28 @@ def _analyze_devices(db, rows, mapping) -> list[dict]:
         }
         item = {"row": i, "data": data, "action": "create", "existing_id": None, "candidates": [], "message": ""}
         desc = _val(row, mapping, "notes")
+        source = data["type"] if data["type"] and data["type"].lower() not in types else desc
+        if rules:   # the admin's own words beat a type column too, so an export's article names can be re-typed
+            flat = lambda x: " ".join(x.lower().split())
+            mine = next((t for w, t in rules if w in flat(desc)), "") or next((t for w, t in rules if w in flat(data["type"])), "")
+            if mine:
+                if data["type"] and data["type"] != mine and not data["notes"]:
+                    data["notes"] = data["type"]
+                data["type"] = mine
         if data["type"] and data["type"].lower() not in types:
             # export sheets carry the article description where a type should be: resolve it the same way as a PDF
-            resolved = classify_description(data["type"]) or classify_description(desc)
-            if not resolved:
-                item.update(action="error", message=f"Ignored: not a beltpack, headset or radio ({data['type'][:60]})")
-                plan.append(item); continue
+            resolved = classify(data["type"], rules) or classify(desc, rules)
             if not data["notes"]:
                 data["notes"] = data["type"]
+            if not resolved:
+                item.update(action="error", message=f"Ignored: not a beltpack, headset or radio ({data['type'][:60]})")
             data["type"] = resolved
-        if not data["type"] and desc and classify_description(desc) == "":
+        if item["action"] == "error":
+            pass
+        elif not data["type"] and desc and classify(desc, rules) == "":
             item.update(action="error", message=f"Ignored: not a beltpack, headset or radio ({desc[:60]})")
         elif not data["type"] and desc:
-            data["type"] = classify_description(desc)
+            data["type"] = classify(desc, rules)
         if item["action"] == "error":
             pass
         elif not data["si"]:
@@ -645,8 +788,29 @@ def _analyze_devices(db, rows, mapping) -> list[dict]:
                 item["message"] = f"New device type '{data['type']}' will be created"
             if data["si"] in devices:
                 item.update(action="update", existing_id=devices[data["si"]]["id"], message=(item["message"] + " Matched on SI").strip())
+        # rows are grouped by what they were read as, so the review can set a type per group, unrecognised ones included
+        text = source or data["type"]
+        detected = data["type"] if item["action"] in ("create", "update") else ""
+        item["detected"] = detected
+        item["desc"] = text[:120]
+        item["group"] = _group_key(detected or "?" + product_phrase(text))
+        if item["action"] == "error" and data["si"] and data["si"] not in seen:
+            seen.add(data["si"])                     # still one device: if the review gives it a type it is imported once
+            item["fallback"] = ("update", devices[data["si"]]["id"]) if data["si"] in devices else ("create", None)
         plan.append(item)
     return plan
+
+
+def type_groups(items: list[dict]) -> list[dict]:
+    """One line per detected type, and one per unrecognised article, for the review's type choices."""
+    groups: dict[str, dict] = {}
+    for it in items:
+        if "group" not in it or (it["action"] == "skip"):
+            continue
+        g = groups.setdefault(it["group"], {"key": it["group"], "detected": it.get("detected", ""), "desc": it.get("desc", ""), "rows": 0, "with_si": 0})
+        g["rows"] += 1
+        g["with_si"] += 1 if (it["action"] in ("create", "update") or it.get("fallback")) else 0
+    return sorted(groups.values(), key=lambda g: (not g["detected"], g["detected"].lower(), -g["rows"]))
 
 
 # -- commit -------------------------------------------------------------------
@@ -707,10 +871,55 @@ def _commit_people(db, items, decisions, tech) -> dict:
     return {"created": created, "updated": updated, "skipped": skipped}
 
 
+def apply_type_choices(db, items: list[dict], decisions: dict) -> int:
+    """The review's per-group choice: keep, another or a new type, or skip. With 'recognise next time' the
+    article's product words are added to that type, so the next import reads it the same way. Returns rules added."""
+    names = {str(r["id"]): r["name"] for r in db.execute("SELECT id, name FROM device_types")}
+    remembered = 0
+    choice = {}
+    for key in {it.get("group") for it in items if it.get("group")}:
+        v = decisions.get(f"grp_{key}", "")
+        if v == "skip":
+            choice[key] = None
+        elif v.startswith("t:") and v[2:] in names:
+            choice[key] = names[v[2:]]
+        elif v == "new" and decisions.get(f"grpnew_{key}", "").strip():
+            choice[key] = " ".join(decisions[f"grpnew_{key}"].split())[:60]
+        if key in choice and choice[key] and decisions.get(f"grpremember_{key}"):
+            sample = next((it for it in items if it.get("group") == key), None)
+            phrase = product_phrase(sample.get("desc", "")) if sample else ""
+            if phrase:
+                _add_match_word(db, choice[key], phrase)
+                remembered += 1
+    for it in items:
+        key = it.get("group")
+        if key not in choice:
+            continue
+        if choice[key] is None:
+            if it["action"] in ("create", "update"):
+                it["action"] = "skip"
+            continue
+        it["data"]["type"] = choice[key]
+        if it["action"] == "error" and it.get("fallback"):
+            it["action"], it["existing_id"] = it["fallback"]
+    return remembered
+
+
+def _add_match_word(db, type_name: str, phrase: str) -> None:
+    row = db.execute("SELECT id, match_words FROM device_types WHERE name = ? COLLATE NOCASE", (type_name,)).fetchone()
+    if row is None:
+        cur = db.execute("INSERT INTO device_types (name, short_code, sort_order) VALUES (?, ?, ?)", (type_name, *new_type_defaults(type_name)))
+        row = {"id": cur.lastrowid, "match_words": ""}
+    words = [w.strip() for w in row["match_words"].split(",") if w.strip()]
+    if phrase not in words:
+        db.execute("UPDATE device_types SET match_words = ? WHERE id = ?", (", ".join(words + [phrase]), row["id"]))
+
+
 def _commit_devices(db, items, decisions, tech) -> dict:
     created = updated = skipped = 0
     new_types = 0
     ts = now_iso()
+    remembered = apply_type_choices(db, items, decisions)
     types = {r["name"].lower(): r["id"] for r in db.execute("SELECT id, name FROM device_types").fetchall()}
     sites = {r["name"].lower(): r["id"] for r in db.execute("SELECT id, name FROM sites").fetchall()}
     for it in items:
@@ -744,4 +953,7 @@ def _commit_devices(db, items, decisions, tech) -> dict:
                 (types[tkey], d["label"], d["label"], d["site"], site_id, d.get("bolero_id", ""), d.get("bolero_id", ""), d["notes"], d["notes"], ts, it["existing_id"]),
             )
             updated += 1
-    return {"created": created, "updated": updated, "skipped": skipped, "new_types": new_types}
+    out = {"created": created, "updated": updated, "skipped": skipped, "new_types": new_types}
+    if remembered:
+        out["types_that_learnt_a_new_name"] = remembered
+    return out

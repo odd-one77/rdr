@@ -1,10 +1,15 @@
 {% extends "admin/base_admin.html" %}
 {% block title %}Map columns{% endblock %}
 {% block admin %}
-<div class="page-head"><div><h1>Map columns · {{ kind.title }}</h1><div class="sub mono">{{ staged.filename }} · {{ staged.rows | length }} rows{% if staged.sheets | length > 1 %} · first sheet "{{ staged.sheets[0] }}" used{% endif %}</div></div></div>
-<form method="post" action="/admin/import/s/{{ staged.token }}" class="filters"><input type="hidden" name="action" value="header">
+<div class="page-head"><div><h1>Map columns · {{ kind.title }}</h1><div class="sub mono">{{ staged.filename }} · {{ staged.rows | length }} rows{% if staged.remembered %} · <span class="green">columns set as last time for this layout</span>{% endif %}</div></div></div>
+<div class="row wrap" style="align-items:flex-end">
+{% if staged.sheets | length > 1 %}<form method="post" action="/admin/import/s/{{ staged.token }}" class="filters"><input type="hidden" name="action" value="sheet">
+  <div class="field"><label>Sheet</label><select name="sheet">{% for sh in staged.sheets %}<option {{ 'selected' if sh == staged.sheet }}>{{ sh }}</option>{% endfor %}</select></div>
+</form>{% endif %}
+<form method="post" action="/admin/import/s/{{ staged.token }}" class="filters grow"><input type="hidden" name="action" value="header">
   <div class="field wide grow"><label>Header row (the row with the column names)</label><select name="header_row">{% for i, txt in header_options %}<option value="{{ i }}" {{ 'selected' if i == staged.header_row }}>Row {{ i + 1 }}: {{ txt }}</option>{% endfor %}</select></div>
 </form>
+</div>
 <form method="post" action="/admin/import/s/{{ staged.token }}" class="grid cols-2 top">
   <div class="panel"><div class="panel-head"><h2>Fields</h2></div>
     <div class="table-wrap"><table class="map-table">

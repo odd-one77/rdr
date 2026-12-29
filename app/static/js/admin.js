@@ -66,7 +66,7 @@
         // the plain table is drawn by the server: after an edit, fetch it again instead of rebuilding it here
         if (!on && dirty) location.reload();
       } else if (table.classList.contains('autosave')) {
-        table.querySelectorAll('tr[data-id] input[name], tr[data-id] select[name]').forEach(inp => {
+        table.querySelectorAll('tr[data-id] input[name], tr[data-id] select[name]:not([data-nosave])').forEach(inp => {
           if (inp.dataset.bound) return; inp.dataset.bound = '1';
           const handler = async () => {
             if (!document.body.classList.contains('direct-edit')) return;

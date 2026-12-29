@@ -242,6 +242,7 @@ def get_db() -> Iterator[sqlite3.Connection]:
 MIGRATIONS = [
     # (table, column, definition) added after the first release
     ("people", "bolero_id", "TEXT NOT NULL DEFAULT ''"),
+    ("device_types", "match_words", "TEXT NOT NULL DEFAULT ''"),   # import: words that mean this type
     ("devices", "linked_id", "TEXT NOT NULL DEFAULT ''"),
     ("people", "faceplate", "TEXT NOT NULL DEFAULT ''"),
     ("people", "allocation", "TEXT NOT NULL DEFAULT ''"),

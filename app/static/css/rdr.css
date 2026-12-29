@@ -705,3 +705,6 @@ body.locked { overflow: hidden; }
 .test-mode h3 { font-size: 13px; margin: 0 0 4px; color: var(--amber); }
 /* kiosk columns have no cards, so the person's lists sit flush with the column edge */
 .kiosk-main .section-title, .kiosk-main .collect-cta, .kiosk-main .dev-list li { padding-left: 0; padding-right: 0; }
+/* device types: keep code/order narrow so the merge picker fits */
+.table-form input.short, .table-form input.code { width: 72px; }
+.table-form .merge-to { width: 130px; }

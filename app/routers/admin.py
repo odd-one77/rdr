@@ -250,26 +250,41 @@ def types_page(request: Request):
 
 
 @router.post("/types", dependencies=[Depends(require_admin)])
-def type_add(name: str = Form(...), short_code: str = Form(""), sort_order: int = Form(100)):
+def type_add(name: str = Form(...), short_code: str = Form(""), sort_order: int = Form(100), match_words: str = Form("")):
     with get_db() as db:
         try:
-            db.execute("INSERT INTO device_types (name, short_code, sort_order) VALUES (?,?,?)", (name.strip(), short_code.strip().upper(), sort_order))
+            db.execute("INSERT INTO device_types (name, short_code, sort_order, match_words) VALUES (?,?,?,?)",
+                       (name.strip(), short_code.strip().upper(), sort_order, ", ".join(w.strip() for w in match_words.split(",") if w.strip())))
         except Exception:
             return _redirect("/admin/types", err="That type already exists")
     return _redirect("/admin/types", msg="Type added")
 
 
 @router.post("/types/{type_id}", dependencies=[Depends(require_admin)])
-def type_edit(type_id: int, action: str = Form("save"), name: str = Form(""), short_code: str = Form(""), sort_order: int = Form(100), active: str = Form("")):
+def type_edit(type_id: int, action: str = Form("save"), name: str = Form(""), short_code: str = Form(""), sort_order: int = Form(100), active: str = Form(""),
+              match_words: str = Form(""), move_to: str = Form("")):
     with get_db() as db:
+        if action == "merge":
+            # fold this type into another: its devices and its import words move over, then it goes
+            target = db.execute("SELECT id, name FROM device_types WHERE id = ?", (int(move_to) if move_to.isdigit() else 0,)).fetchone()
+            if not target or target["id"] == type_id:
+                return _redirect("/admin/types", err="Pick the type to move the devices to")
+            src = db.execute("SELECT name, match_words FROM device_types WHERE id = ?", (type_id,)).fetchone()
+            n = db.execute("UPDATE devices SET type_id = ?, updated_at = ? WHERE type_id = ?", (target["id"], now_iso(), type_id)).rowcount
+            words = [src["name"].lower()] + [w.strip() for w in (src["match_words"] or "").split(",") if w.strip()]
+            for w in words:
+                importer._add_match_word(db, target["name"], w)
+            db.execute("DELETE FROM device_types WHERE id = ?", (type_id,))
+            return _redirect("/admin/types", msg=f"{src['name']} merged into {target['name']}: {n} device{'s' if n != 1 else ''} moved")
         if action == "delete":
             n = db.execute("SELECT COUNT(*) FROM devices WHERE type_id = ?", (type_id,)).fetchone()[0]
             if n:
-                return _redirect("/admin/types", err=f"Cannot delete: {n} devices use this type. Deactivate it instead.")
+                return _redirect("/admin/types", err=f"Cannot delete: {n} devices use this type. Merge it into another type, or deactivate it.")
             db.execute("DELETE FROM device_types WHERE id = ?", (type_id,))
             return _redirect("/admin/types", msg="Type deleted")
-        db.execute("UPDATE device_types SET name = ?, short_code = ?, sort_order = ?, active = ? WHERE id = ?",
-                   (name.strip(), short_code.strip().upper(), sort_order, 1 if active else 0, type_id))
+        db.execute("UPDATE device_types SET name = ?, short_code = ?, sort_order = ?, active = ?, match_words = ? WHERE id = ?",
+                   (name.strip(), short_code.strip().upper(), sort_order, 1 if active else 0,
+                    ", ".join(w.strip() for w in match_words.split(",") if w.strip()), type_id))
     return _redirect("/admin/types", msg="Type saved")
 
 
@@ -546,7 +561,7 @@ class FieldEdit(_BM):
 
 PEOPLE_FIELDS = {"name", "dept", "role", "phone", "external_id", "bolero_id", "allocation"}
 DEVICE_FIELDS = {"label", "si", "type_id", "site_id", "linked_id", "notes"}
-TYPE_FIELDS = {"name", "short_code", "sort_order", "active"}
+TYPE_FIELDS = {"name", "short_code", "sort_order", "active", "match_words"}
 
 
 @router.post("/people/{person_id}/field", dependencies=[Depends(require_admin)])
@@ -616,6 +631,9 @@ def type_field(type_id: int, body: FieldEdit):
             db.execute("UPDATE device_types SET sort_order = ? WHERE id = ?", (int(v), type_id))
         elif body.field == "active":
             db.execute("UPDATE device_types SET active = ? WHERE id = ?", (1 if v in ("1", "true", "on") else 0, type_id))
+        elif body.field == "match_words":
+            v = ", ".join(w.strip() for w in v.replace("\n", ",").split(",") if w.strip())[:1000]
+            db.execute("UPDATE device_types SET match_words = ? WHERE id = ?", (v, type_id))
     return {"ok": True, "value": v}
 
 
@@ -666,7 +684,8 @@ async def import_upload(kind: str, file: UploadFile = File(...)):
         raise HTTPException(404)
     content = await file.read()
     try:
-        staged = importer.stage_upload(kind, file.filename or "upload", content)
+        with get_db() as db:
+            staged = importer.stage_upload(kind, file.filename or "upload", content, db)
     except ValueError as e:
         return _redirect("/admin/import", err=str(e))
     return _redirect(f"/admin/import/s/{staged['token']}")
@@ -680,7 +699,7 @@ def import_mapping(request: Request, token: str):
         return _redirect("/admin/import", err="That import session has expired")
     kind = importer.KINDS[staged["kind"]]
     return render(request, "admin/import_map.html", staged=staged, kind=kind, preview=staged["rows"][:8], preview_fills=staged.get("row_fills", [])[:8],
-                  header_options=[(i, " | ".join(c for c in r if c)[:90] or "(blank)") for i, r in enumerate(staged.get("raw", [])[:6])], active="import")
+                  header_options=[(i, " | ".join(c for c in r if c)[:90] or "(blank)") for i, r in enumerate(staged.get("raw", [])[:importer.HEADER_SCAN])], active="import")
 
 
 @router.post("/import/s/{token}", dependencies=[Depends(require_admin)])
@@ -693,6 +712,9 @@ async def import_mapping_post(request: Request, token: str):
     if form.get("action") == "header":
         importer.set_header_row(staged, int(form.get("header_row", staged.get("header_row", 0)) or 0))
         return _redirect(f"/admin/import/s/{token}")
+    if form.get("action") == "sheet":
+        importer.set_sheet(staged, str(form.get("sheet", "")))
+        return _redirect(f"/admin/import/s/{token}")
     mapping = {}
     for field, _ in importer.KINDS[staged["kind"]]["fields"]:
         v = form.get(f"map_{field}", "")
@@ -703,6 +725,7 @@ async def import_mapping_post(request: Request, token: str):
         importer.save_staged(staged)
         return _redirect(f"/admin/import/s/{token}", err="Please map: " + ", ".join(missing))
     with get_db() as db:
+        importer.remember_mapping(db, staged)
         importer.analyze(db, staged)
     return _redirect(f"/admin/import/s/{token}/review")
 
@@ -716,12 +739,15 @@ def import_review(request: Request, token: str):
     if not staged.get("plan"):
         return _redirect(f"/admin/import/s/{token}")
     items = staged["plan"]["items"]
+    with get_db() as db:
+        types = db.execute("SELECT id, name FROM device_types WHERE active = 1 ORDER BY sort_order, name").fetchall()
     return render(
         request, "admin/import_review.html", staged=staged, kind=importer.KINDS[staged["kind"]],
         counts=staged["plan"]["counts"],
         conflicts=[i for i in items if i["action"] == "conflict"],
         errors=[i for i in items if i["action"] in ("error", "skip")],
         sample=[i for i in items if i["action"] in ("create", "update")][:15],
+        groups=importer.type_groups(items) if staged["kind"] == "devices" else [], types=types,
         active="import",
     )
 
@@ -737,6 +763,7 @@ async def import_commit(request: Request, token: str):
         importer.discard(token)
         return _redirect("/admin/import", msg="Import discarded")
     decisions = {k[4:]: str(v) for k, v in form.multi_items() if k.startswith("dec_")}
+    decisions.update({k: str(v) for k, v in form.multi_items() if k.startswith("grp")})   # device type per group
     with get_db() as db:
         result = importer.commit(db, staged, decisions, _tech(db, request))
     parts = [f"{v} {k.replace('_', ' ')}" for k, v in result.items()]

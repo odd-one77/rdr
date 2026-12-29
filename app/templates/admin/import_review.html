@@ -9,6 +9,34 @@
   <div class="panel stat"><div class="label">Skipped / errors</div><div class="value muted">{{ counts.get('skip', 0) + counts.get('error', 0) }}</div></div>
 </div>
 <form method="post" action="/admin/import/s/{{ staged.token }}/commit">
+  {% if groups %}
+  <div class="panel mb"><div class="panel-head"><h2>Device types</h2><span class="muted sm">What each article comes in as. Change any line, give unrecognised ones a type, or skip them.</span></div>
+    <div class="table-wrap"><table class="type-groups">
+      <tr><th>Read as</th><th>From</th><th class="num">Rows</th><th>Import as</th><th></th></tr>
+      {% for g in groups %}
+      <tr data-group="{{ g.key }}">
+        <td>{% if g.detected %}<b>{{ g.detected }}</b>{% else %}<span class="amber">Not recognised</span>{% endif %}</td>
+        <td class="muted">{{ g.desc }}</td>
+        <td class="num">{{ g.rows }}{% if g.with_si != g.rows %} <span class="dim" title="Rows without an SI number can't be imported">({{ g.with_si }} with SI)</span>{% endif %}</td>
+        <td><select name="grp_{{ g.key }}" class="grp-pick">
+            {% if g.detected %}<option value="">{{ g.detected }}</option>{% else %}<option value="skip">Skip</option>{% endif %}
+            <optgroup label="Device types">{% for t in types if t.name != g.detected %}<option value="t:{{ t.id }}">{{ t.name }}</option>{% endfor %}</optgroup>
+            <option value="new">New type…</option>
+            {% if g.detected %}<option value="skip">Skip</option>{% endif %}
+          </select>
+          <input name="grpnew_{{ g.key }}" class="grp-new hidden" placeholder="Type name" maxlength="60"></td>
+        <td><label class="check grp-remember hidden" title="Next time an article like this is read as the type chosen here"><input type="checkbox" name="grpremember_{{ g.key }}" value="1" checked> Recognise next time</label></td>
+      </tr>
+      {% endfor %}
+    </table></div></div>
+  <script nonce="{{ request.state.csp_nonce }}">
+  document.querySelectorAll('.type-groups tr[data-group]').forEach(function (tr) {
+    var pick = tr.querySelector('.grp-pick'), name = tr.querySelector('.grp-new'), rem = tr.querySelector('.grp-remember');
+    function sync() { name.classList.toggle('hidden', pick.value !== 'new'); rem.classList.toggle('hidden', pick.value === '' || pick.value === 'skip'); if (pick.value === 'new') name.focus(); }
+    pick.addEventListener('change', sync);
+  });
+  </script>
+  {% endif %}
   {% if conflicts %}
   <div class="panel mb"><div class="panel-head"><h2>Possible duplicates</h2><span class="muted sm">Choose what happens to each row</span></div>
     <div class="table-wrap"><table>
@@ -24,7 +52,7 @@
     </table></div></div>
   {% endif %}
   {% if errors %}
-  <div class="panel mb"><div class="panel-head"><h2>Rows that will be skipped · {{ errors | length }}</h2><span class="muted sm">Ignored device types, missing SI numbers, rows without a name, duplicates in the file</span></div>
+  <div class="panel mb"><div class="panel-head"><h2>Rows that will be skipped · {{ errors | length }}</h2><span class="muted sm">{% if groups %}Unrecognised articles come in once you give them a type above. {% endif %}Missing SI numbers, rows without a name and duplicates in the file stay out.</span></div>
     <div class="table-wrap short"><table>{% for e in errors %}<tr><td class="dim fit">row {{ e.row + 2 }}</td><td>{{ e.data.values() | select | join(' · ') }}</td><td class="amber">{{ e.message }}</td></tr>{% endfor %}</table></div></div>
   {% endif %}
   <div class="panel mb"><div class="panel-head"><h2>Sample of what will be imported</h2></div>

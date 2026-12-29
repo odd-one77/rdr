@@ -14,12 +14,12 @@
   </form>
   {% endfor %}
 </div>
-<div class="panel mt"><div class="panel-head"><h2>How matching works</h2></div>
+<div class="panel mt"><div class="panel-head"><h2>How it reads a file</h2></div>
   <div class="panel-body"><dl class="kv">
-    <dt>People</dt><dd>Matched on the unique ID when there is one, otherwise on name and phone. A matching name with a different phone, or the other way round, is flagged as a possible duplicate. You choose: update, create new, or skip.</dd>
-    <dt>Rows without a name</dt><dd>Kept under their position or role name, with the Bolero ID and faceplate colour. A name repeated with another ID becomes a second entry.</dd>
+    <dt>Sheet and header</dt><dd>The sheet and header row with the most recognisable column names are picked, even below a title or notes. You can change both.</dd>
+    <dt>Columns</dt><dd>Matched by name, in English or German. Columns with unclear names are matched by content: SI numbers, phone numbers, names. Your choices are remembered for the next file with the same columns.</dd>
+    <dt>Device types</dt><dd>Read from the type or description. Your own words on <a href="/admin/types">Device types</a> come first, then the built-in rules: BL-BPK is a Bolero Beltpack, PRO-D1, PRO-D2, AIR-D1, MAX-E1 and Covert are headsets, radios go by make and model. Before importing you see every article with the type it will get, and can change it, create a new type or skip it. "Recognise next time" remembers the choice.</dd>
+    <dt>People</dt><dd>Matched on the unique ID, otherwise on name and phone. A possible duplicate asks you: update, create or skip. "Surname, First" names are turned round. Rows without a name are kept under their position with the Bolero ID and faceplate colour.</dd>
     <dt>Devices</dt><dd>Matched on SI number. An import never changes a device's status or who holds it.</dd>
-    <dt>Types from a delivery note</dt><dd>Read from the description: BL-BPK is a Bolero Beltpack. PRO-D1, PRO-D2, AIR-D1, MAX-E1 and Covert are headsets. A TS2 Surveillance Kit is a TS2 Headset, a Hytera TS2 Headset or a Moto R7 TS2 Headset. HC Headset Cord is a Radio Headset Adapter. Radios are typed by make and model: Hytera PD682 Radio, Moto R7 Radio. What a product is for is not read. Panels, antennas, power, batteries, chargers, cables and cases are listed as ignored.</dd>
-    <dt>Bolero ID</dt><dd>Comes in with the allocation. A pack labelled or reserved for a person is linked to that ID, and a pack scanned out to them shows under it until it comes back.</dd>
   </dl></div></div>
 {% endblock %}
