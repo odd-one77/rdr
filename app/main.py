@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import socket
+import sqlite3
 import sys
 from datetime import datetime
 from contextlib import asynccontextmanager
@@ -181,6 +182,12 @@ def create_app() -> FastAPI:
     app.include_router(api.router)
     app.include_router(admin.router)
 
+    def _still_admin(request: Request) -> bool:
+        try:
+            return is_admin(request)
+        except sqlite3.OperationalError:   # on the ROC: the open event was deleted by this very request
+            return False
+
     @app.middleware("http")
     async def refresh_admin_cookie(request: Request, call_next):
         """Admin sessions are idle-limited; every admin page visit extends them.
@@ -192,7 +199,7 @@ def create_app() -> FastAPI:
             response.headers.setdefault("Cache-Control", "no-store")
         from .security import _admin_path   # /admin, and on a hub its admin pages under /hub
         if (_admin_path(request.url.path) and request.url.path not in ("/admin/logout", "/admin/settings/password")
-                and "set-cookie" not in response.headers and is_admin(request)):
+                and "set-cookie" not in response.headers and _still_admin(request)):
             from .auth import ADMIN_COOKIE, admin_sid, admin_token, set_cookie
             set_cookie(response, request, ADMIN_COOKIE, admin_token(sid=admin_sid(request)), 60 * 60 * 12)
         return response

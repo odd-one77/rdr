@@ -306,7 +306,10 @@ td.actions { white-space: nowrap; text-align: right; }
 .kiosk-main .panel { display: flex; flex-direction: column; min-height: 0; }
 .kiosk-main .panel .panel-body { overflow: auto; }
 .kiosk-main .panel.fill { flex: 1; }
-.kiosk-main .panel .panel-body.pad-search { padding: 0 0 var(--s3); overflow: visible; }
+.kiosk-main .panel .panel-body.pad-search { padding: 0 0 var(--s4); overflow: visible; }
+/* the person and scan bars sit side by side at the top: same height and border, so they read as one line.
+   Ids, because the base input rule outranks a class selector. */
+.kiosk #personSearch { height: 56px; font-size: 18px; padding: 0 16px; border-width: 2px; }
 .kiosk-main .panel .panel-body.pad-scan { padding: 0 0 var(--s4); overflow: visible; }
 .scroll { min-height: 0; overflow: auto; }
 
@@ -370,9 +373,9 @@ td.actions { white-space: nowrap; text-align: right; }
 .dev-list .empty { color: var(--dim); padding: 4px var(--s2) var(--s2); font-size: 13px; }
 .dev-list li.pending .label, .dev-list li.pending .type { color: var(--muted); }
 
-.scan-box input { height: 56px; font-size: 22px; font-family: var(--mono); padding: 0 16px; text-transform: uppercase; border-width: 2px; }
-.scan-box input:focus { border-color: var(--red); box-shadow: 0 0 0 3px rgba(210,35,42,.2); }
-.scan-box input::placeholder { text-transform: none; font-family: var(--font); font-size: 18px; }
+.kiosk #scanInput { height: 56px; font-size: 22px; font-family: var(--mono); padding: 0 16px; text-transform: uppercase; border-width: 2px; }
+.kiosk #scanInput:focus, .kiosk #personSearch:focus { border-color: var(--red); box-shadow: 0 0 0 3px rgba(210,35,42,.2); }
+.kiosk #scanInput::placeholder { text-transform: none; font-family: var(--font); font-size: 18px; }
 .scan-hint { color: var(--dim); font-size: 12px; margin-top: var(--s2); display: flex; gap: var(--s4); flex-wrap: wrap; }
 .scan-hint kbd { font: 600 11px var(--mono); color: var(--muted); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; margin-right: 4px; }
 .scan-box .results .item .name { font-size: 15px; }

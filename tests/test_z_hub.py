@@ -313,7 +313,9 @@ def test_delete_event_without_archiving(hub_server):
     assert "err=" in r.headers["location"] and hc.get(f"/hub/events/{eid}").status_code == 200
     con.execute("UPDATE hub_events SET node_id = NULL WHERE id = ?", (eid,)); con.commit(); con.close()
     assert ">Delete<" in hc.get(f"/hub/events/{eid}").text
+    hc.get(f"/hub/events/{eid}/open")                 # deleting the event that is open in this browser
     r = hc.post(f"/hub/events/{eid}/delete")
+    assert r.status_code == 303
     assert r.headers["location"].startswith("/hub?") and hc.get(f"/hub/events/{eid}").status_code == 404
     assert not (data / "hub" / "events" / str(eid)).exists()
     assert any(p.name.startswith(f"event-{eid}-") for p in (data / "hub" / "deleted").iterdir())
